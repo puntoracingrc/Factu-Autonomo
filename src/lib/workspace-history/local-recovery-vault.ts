@@ -151,6 +151,20 @@ export async function preserveWorkspaceLocalRecoveryCopy(
   }
 }
 
+export async function archiveWorkspaceRecoveryRaw(
+  ownerScope: string,
+  sourceStorageKey: string,
+  raw: string,
+  preserve: PreserveRecoveryCopy = preserveWorkspaceLocalRecoveryCopy,
+  archivedAt = new Date().toISOString(),
+): Promise<boolean> {
+  const rawHash = await sha256(raw);
+  return preserve({
+    id: `${WORKSPACE_LOCAL_RECOVERY_VAULT_SCHEMA}:${ownerScope}:${sourceStorageKey}:${rawHash}`,
+    schema: WORKSPACE_LOCAL_RECOVERY_VAULT_SCHEMA, ownerScope, sourceStorageKey, rawHash, raw, archivedAt,
+  });
+}
+
 function recoveryKeysForOwner(
   ownerScope: string,
   activeStorageKey: string,
@@ -196,22 +210,11 @@ export async function archiveAndReleaseWorkspaceLocalRecoveryCopies(input: {
     }
     if (raw === null) continue;
 
-    let rawHash: string;
     try {
-      rawHash = await sha256(raw);
+      if (!(await archiveWorkspaceRecoveryRaw(input.ownerScope, sourceStorageKey, raw, preserve, input.now))) continue;
     } catch {
       continue;
     }
-    const record: WorkspaceLocalRecoveryVaultRecord = {
-      id: `${WORKSPACE_LOCAL_RECOVERY_VAULT_SCHEMA}:${input.ownerScope}:${sourceStorageKey}:${rawHash}`,
-      schema: WORKSPACE_LOCAL_RECOVERY_VAULT_SCHEMA,
-      ownerScope: input.ownerScope,
-      sourceStorageKey,
-      rawHash,
-      raw,
-      archivedAt: input.now ?? new Date().toISOString(),
-    };
-    if (!(await preserve(record))) continue;
     summary.preserved += 1;
 
     try {

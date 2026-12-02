@@ -366,7 +366,7 @@ export function claimWorkspaceStorageCandidate(input: {
 
 export function initializeWorkspaceStorage(input: {
   scope: Exclude<WorkspaceStorageScope, { kind: "demo" }>;
-  emptyRaw: string;
+  initialRaw: string;
   source: "server" | "new_local";
   storage: WorkspaceStorageLike;
   requireServerAdoption?: boolean;
@@ -389,7 +389,7 @@ export function initializeWorkspaceStorage(input: {
   }
   const bound = bindWorkspaceRaw({
     scope: input.scope,
-    raw: input.emptyRaw,
+    raw: input.initialRaw,
     source: input.source,
     storage: input.storage,
     now: input.now,
@@ -570,7 +570,7 @@ export function resolveWorkspaceStorage(input: {
       if (
         !initializeWorkspaceStorage({
           scope,
-          emptyRaw: input.emptyRaw,
+          initialRaw: input.emptyRaw,
           source: "server",
           storage: input.storage,
           requireServerAdoption: true,
@@ -631,7 +631,7 @@ export function resolveWorkspaceStorage(input: {
     if (
       !initializeWorkspaceStorage({
         scope,
-        emptyRaw: input.emptyRaw,
+        initialRaw: input.emptyRaw,
         source: "new_local",
         storage: input.storage,
       })

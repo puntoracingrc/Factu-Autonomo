@@ -13,6 +13,7 @@ import { useCloudAuth } from "@/context/CloudAuthContext";
 import { useCompany } from "@/context/CompanyContext";
 import { WorkspaceStorageProvider } from "@/context/WorkspaceStorageContext";
 import { useDemoWorkspaceMode } from "@/hooks/useDemoWorkspaceMode";
+import { isUserEmailConfirmed } from "@/lib/auth/email-confirmation";
 import { claimLegacyLocalCloudDeviceToken } from "@/lib/cloud/device-token";
 import {
   LEGACY_APP_DATA_STORAGE_KEY,
@@ -36,6 +37,7 @@ import {
   preserveWorkspaceStorageCandidate,
   readExistingGuestWorkspaceScope,
   resolveWorkspaceStorage,
+  workspaceStorageKeyForUser,
   type WorkspaceStorageResolution,
   type WorkspaceStorageScope,
 } from "@/lib/workspace-storage";
@@ -49,9 +51,15 @@ interface CandidateSummary {
   expenses: number;
 }
 
+interface IndexedWorkspaceRecovery {
+  scope: Extract<WorkspaceStorageScope, { kind: "user" }>;
+  raw: string;
+}
+
 type BoundaryState =
   | { status: "loading" }
-  | { status: "blocked"; message: string }
+  | { status: "recovering" }
+  | { status: "blocked"; message: string; recovery?: IndexedWorkspaceRecovery }
   | {
       status: "review_required";
       resolution: Extract<
@@ -100,6 +108,7 @@ export function WorkspaceStorageBoundary({
 }) {
   const { authReady, user, signOutAuthSession } = useCloudAuth();
   const userId = user?.id ?? null;
+  const emailConfirmed = isUserEmailConfirmed(user);
   const {
     ready: companyReady,
     error: companyError,
@@ -211,10 +220,29 @@ export function WorkspaceStorageBoundary({
       // Verify external workspace storage before mounting the store. A missing
       // or rejected IndexedDB base must show the existing safe error screen,
       // not leave AppStore startup waiting forever or expose an empty company.
-      await readPersistedDataSnapshotPreferPersistentCache({
-        storageKey: resolution.scope.storageKey,
-        onCacheMissLoaded: schedulePersistedAppDataCacheRefresh,
-      });
+      const { scope } = resolution;
+      const raw = localStorage.getItem(scope.storageKey);
+      try {
+        await readPersistedDataSnapshotPreferPersistentCache({
+          storageKey: resolution.scope.storageKey,
+          onCacheMissLoaded: schedulePersistedAppDataCacheRefresh,
+        });
+      } catch (error) {
+        if (
+          emailConfirmed && scope.kind === "user" && raw &&
+          scope.storageKey === workspaceStorageKeyForUser(scope.ownerScope) &&
+          localStorage.getItem(scope.storageKey) === raw &&
+          error instanceof Error && error.message === "indexed_snapshot_missing_or_invalid"
+        ) {
+          setCurrentState({
+            status: "blocked",
+            message: "Falta una parte de la copia de este navegador. Puedes descargar los datos confirmados de la empresa y conservar el fragmento local por separado.",
+            recovery: { scope, raw },
+          });
+          return;
+        }
+        throw error;
+      }
       if (resolutionSequence.current !== sequence) return;
       setCurrentState({ status: "ready", scope: resolution.scope });
     } catch (error) {
@@ -231,6 +259,7 @@ export function WorkspaceStorageBoundary({
     companyError,
     companyReady,
     demoMode,
+    emailConfirmed,
     isLegacyAccountCompany,
     ownerId,
     userId,
@@ -244,6 +273,29 @@ export function WorkspaceStorageBoundary({
   }, [resolve]);
 
   const accountLabel = user?.email ?? "esta cuenta";
+  async function recoverFromServer() {
+    if (state.status !== "blocked" || !state.recovery || !billingOwnerId) return;
+    const recovery = state.recovery;
+    if (recovery.scope.ownerScope !== ownerId || !userId) return;
+    const sequence = ++resolutionSequence.current;
+    const isCurrent = () => resolutionSequence.current === sequence;
+    setState({ status: "recovering" });
+    setActiveWorkspaceOwnerScope(ownerId, billingOwnerId);
+    try {
+      const { recoverIndexedWorkspaceFromServer } = await import("@/lib/workspace-history/repair-indexed-workspace");
+      await recoverIndexedWorkspaceFromServer({
+        scope: recovery.scope, previousRaw: recovery.raw, billingOwner: billingOwnerId, isCurrent,
+      });
+      if (isCurrent()) await resolve();
+    } catch (error) {
+      if (!isCurrent()) return;
+      setActiveWorkspaceOwnerScope(null);
+      setState({
+        status: "blocked", recovery,
+        message: error instanceof Error ? error.message : "No se pudo completar la descarga del servidor.",
+      });
+    }
+  }
   const review = state.status === "review_required" ? state : null;
   const summaryText = useMemo(() => {
     if (!review?.summary)
@@ -310,7 +362,7 @@ export function WorkspaceStorageBoundary({
     }
     const initialized = initializeWorkspaceStorage({
       scope: review.resolution.scope,
-      emptyRaw: emptyWorkspaceRaw(),
+      initialRaw: emptyWorkspaceRaw(),
       source: "server",
       storage: localStorage,
       requireServerAdoption: true,
@@ -437,12 +489,22 @@ export function WorkspaceStorageBoundary({
             <p className="mt-3 text-sm leading-6 text-slate-600">
               {state.message}
             </p>
+            {state.recovery && state.recovery.scope.ownerScope === ownerId ? (
+              <button
+                type="button"
+                onClick={() => void recoverFromServer()}
+                className="mx-auto mt-6 flex min-h-11 items-center gap-2 rounded-lg bg-blue-600 px-5 font-bold text-white hover:bg-blue-700"
+              >
+                <Database className="h-5 w-5" />
+                Recuperar desde el servidor
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() =>
                 void (companyError ? refreshCompanies() : resolve())
               }
-              className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 font-bold text-white hover:bg-blue-700"
+              className={state.recovery ? "mt-2 inline-flex min-h-11 items-center justify-center gap-2 px-5 font-bold text-slate-700" : "mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 font-bold text-white hover:bg-blue-700"}
             >
               <RefreshCw className="h-5 w-5" />
               Reintentar
@@ -451,7 +513,7 @@ export function WorkspaceStorageBoundary({
         ) : (
           <>
             <RefreshCw className="mx-auto h-7 w-7 animate-spin text-blue-600" />
-            <p className="mt-4 font-bold">Preparando los datos de tu empresa</p>
+            <p className="mt-4 font-bold">{state.status === "recovering" ? "Descargando la copia confirmada del servidor" : "Preparando los datos de tu empresa"}</p>
           </>
         )}
       </section>
