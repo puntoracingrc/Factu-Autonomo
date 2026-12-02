@@ -1,6 +1,7 @@
 "use client";
 
 import { gzipSync, gunzipSync, strFromU8, strToU8 } from "fflate";
+import { isBrowserStorageQuotaError } from "@/lib/browser-storage-quota";
 
 import type { CentralBusinessBrowserEvent } from "./events-client";
 import type {
@@ -102,8 +103,8 @@ export type CentralBusinessDurableQueueErrorCode =
 export class CentralBusinessDurableQueueError extends Error {
   readonly code: CentralBusinessDurableQueueErrorCode;
 
-  constructor(code: CentralBusinessDurableQueueErrorCode, message: string) {
-    super(message);
+  constructor(code: CentralBusinessDurableQueueErrorCode, message: string, cause?: unknown) {
+    super(message, { cause });
     this.name = "CentralBusinessDurableQueueError";
     this.code = code;
   }
@@ -205,7 +206,7 @@ function decodeState(raw: string): string {
   );
 }
 
-function defaultStorage(): CentralBusinessQueueStorage | null {
+function defaultStorage(): Storage | null {
   return typeof window === "undefined" ? null : window.localStorage;
 }
 
@@ -473,10 +474,11 @@ function persistState(
     if (storage.getItem(key) !== serialized) {
       throw new Error("readback mismatch");
     }
-  } catch {
+  } catch (error) {
     throw new CentralBusinessDurableQueueError(
       "STORAGE_WRITE_FAILED",
       "No se pudo guardar y verificar la cola central. El cambio local debe cancelarse.",
+      error,
     );
   }
   if (typeof window !== "undefined") {
@@ -493,17 +495,23 @@ export function loadCentralBusinessDurableQueue(
   ownerScope: string,
   storage?: CentralBusinessQueueStorage,
 ): CentralBusinessDurableQueueState {
+  const raw = readQueueRaw(ownerScope, resolveStorage(storage));
+  return decodeQueueState(ownerScope, raw);
+}
+
+function readQueueRaw(ownerScope: string, storage: CentralBusinessQueueStorage): string | null {
   assertOwnerScope(ownerScope);
-  const resolved = resolveStorage(storage);
-  let raw: string | null;
   try {
-    raw = resolved.getItem(storageKey(ownerScope));
+    return storage.getItem(storageKey(ownerScope));
   } catch {
     throw new CentralBusinessDurableQueueError(
       "STORAGE_UNAVAILABLE",
       "No se pudo leer la cola central.",
     );
   }
+}
+
+function decodeQueueState(ownerScope: string, raw: string | null): CentralBusinessDurableQueueState {
   if (raw === null) return emptyState(ownerScope);
   const state = parseState(raw, ownerScope);
   if (!state) {
@@ -1121,16 +1129,60 @@ export function discardCentralBusinessOperation(input: {
   );
 }
 
+async function persistEventCheckpoint(
+  state: CentralBusinessDurableQueueState,
+  storage: CentralBusinessQueueStorage,
+  previousQueueRaw: string | null,
+  workspaceKey?: string,
+): Promise<CentralBusinessDurableQueueState> {
+  const queueIsCurrent = () => readQueueRaw(state.ownerScope, storage) === previousQueueRaw;
+  if (!queueIsCurrent()) {
+    throw new CentralBusinessDurableQueueError(
+      "LOCAL_OPERATION_CONFLICT",
+      "La cola de esta empresa ha cambiado mientras se recibían los datos. Vuelve a sincronizar.",
+    );
+  }
+  try {
+    return persistState(state, storage);
+  } catch (error) {
+    if (!(error instanceof CentralBusinessDurableQueueError) ||
+        !isBrowserStorageQuotaError(error.cause) || !workspaceKey) {
+      throw error;
+    }
+    const local = defaultStorage();
+    if (!local || storage !== local) throw error;
+
+    // AppData and the cursor share the origin quota. Keep both exact originals
+    // until the active company's copy has a verified durable representation.
+    const workspaceBefore = local.getItem(workspaceKey);
+    const { workspaceStorageKeyForUser, readWorkspaceStorageBinding, readWorkspaceStorageCandidateOwner } =
+      await import("@/lib/workspace-storage");
+    const { LEGACY_APP_DATA_STORAGE_KEY, makeRoomForCentralCheckpoint } = await import("@/lib/storage");
+    const scopedKey = workspaceStorageKeyForUser(state.ownerScope);
+    const isCurrent = () => {
+      if (!isActiveWorkspaceOwnerScope(state.ownerScope) || !queueIsCurrent()) return false;
+      if (workspaceKey === scopedKey) return readWorkspaceStorageBinding(state.ownerScope, local) !== null;
+      return workspaceKey === LEGACY_APP_DATA_STORAGE_KEY && local.getItem(scopedKey) === null &&
+        readWorkspaceStorageCandidateOwner(workspaceKey, local) === state.ownerScope;
+    };
+    if (local.getItem(workspaceKey) !== workspaceBefore) throw error;
+    if (!(await makeRoomForCentralCheckpoint(workspaceKey, isCurrent)) || !isCurrent()) throw error;
+    return persistState(state, storage);
+  }
+}
+
 export async function applyCentralBusinessEventPage(input: {
   ownerScope: string;
   events: CentralBusinessBrowserEvent[];
   nextSequence: number;
   storage?: CentralBusinessQueueStorage;
+  workspaceStorageKey?: string;
   applyEvent: (event: CentralBusinessBrowserEvent) => Promise<void>;
   commitPage?: () => Promise<void>;
 }): Promise<CentralBusinessEventApplyResult> {
   const storage = resolveStorage(input.storage);
-  const state = loadCentralBusinessDurableQueue(input.ownerScope, storage);
+  const previousRaw = readQueueRaw(input.ownerScope, storage);
+  const state = decodeQueueState(input.ownerScope, previousRaw);
   const events = input.events;
   let previousSequence = state.lastAppliedEventSequence;
   if (
@@ -1321,6 +1373,6 @@ export async function applyCentralBusinessEventPage(input: {
     ok: true,
     applied,
     skipped,
-    state: persistState(nextState, storage),
+    state: await persistEventCheckpoint(nextState, storage, previousRaw, input.workspaceStorageKey),
   };
 }

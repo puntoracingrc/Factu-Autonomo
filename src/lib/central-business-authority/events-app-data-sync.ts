@@ -176,6 +176,7 @@ export type CentralBusinessEventsAppDataSyncResult =
     };
 
 export interface CentralBusinessEventsAppDataSyncDependencies {
+  workspaceStorageKey?: string;
   getCurrentData(): AppData;
   commit(
     expected: AppData,
@@ -1381,6 +1382,7 @@ export async function syncCentralBusinessEventsIntoAppData(
       const workingVersions = { ...state.entityVersions };
       const page = await applyCentralBusinessEventPage({
         ownerScope: input.ownerScope,
+        workspaceStorageKey: dependencies.workspaceStorageKey,
         events: pulled.events,
         nextSequence: pulled.nextSequence,
         storage: dependencies.storage,
@@ -1570,6 +1572,7 @@ export async function adoptCentralBusinessEventsFromServerIntoAppData(
         let lastAppliedValue: CentralBusinessEventLocalApplyValue | null = null;
         const page = await applyCentralBusinessEventPage({
           ownerScope: input.ownerScope,
+          workspaceStorageKey: dependencies.workspaceStorageKey,
           events: pulled.events,
           nextSequence: pulled.nextSequence,
           storage: dependencies.storage,

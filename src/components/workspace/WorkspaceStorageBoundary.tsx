@@ -217,11 +217,12 @@ export function WorkspaceStorageBoundary({
       });
       if (resolutionSequence.current !== sequence) return;
       setCurrentState({ status: "ready", scope: resolution.scope });
-    } catch {
+    } catch (error) {
       setCurrentState({
         status: "blocked",
-        message:
-          "No se pudo preparar el espacio local de esta sesión con seguridad.",
+        message: error instanceof Error && error.message === "indexed_snapshot_missing_or_invalid"
+          ? "No se ha podido verificar la copia de este perfil. Conserva los datos del navegador para poder revisar los cambios locales. Puedes abrir la empresa desde otro dispositivo."
+          : "No se pudo preparar el espacio local de esta sesión con seguridad.",
       });
     }
   }, [
