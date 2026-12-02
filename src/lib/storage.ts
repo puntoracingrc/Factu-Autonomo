@@ -1,4 +1,5 @@
 import { migrateCustomer } from "./customers";
+import { isBrowserStorageQuotaError } from "./browser-storage-quota";
 import { gzipSync, gunzipSync, strFromU8, strToU8 } from "fflate";
 import {
   decodePackedGzipStorage,
@@ -1964,12 +1965,7 @@ function storageWriteFailureReason(error: unknown): SaveDataBlockedReason {
     const source = error as { name?: unknown; code?: unknown } | null;
     const name = source ? String(source.name ?? "") : "";
     const code = source ? Number(source.code) : Number.NaN;
-    if (
-      name === "QuotaExceededError" ||
-      name === "NS_ERROR_DOM_QUOTA_REACHED" ||
-      code === 22 ||
-      code === 1014
-    ) {
+    if (isBrowserStorageQuotaError(error)) {
       return "quota_exceeded";
     }
     if (name === "SecurityError" || code === 18) {
@@ -2273,6 +2269,56 @@ export function saveData(
   return { status: "blocked", reason: "verification_failed" };
 }
 
+function publishVerifiedIndexedPointer(
+  storage: Storage,
+  storageKey: string,
+  beforeRaw: string | null,
+  raw: string,
+  isCurrent?: () => boolean,
+): SaveDataResult {
+  if (isCurrent?.() === false || storage.getItem(storageKey) !== beforeRaw) {
+    return { status: "blocked", reason: "stale_precondition" };
+  }
+  let writeError: unknown;
+  try { storage.setItem(storageKey, raw); } catch (error) { writeError = error; }
+  const readback = storage.getItem(storageKey);
+  if (writeError === undefined && readback === raw) return { status: "applied" };
+  if (readback === beforeRaw) return { status: "blocked", reason: "quota_exceeded" };
+  if (readback !== raw || !restoreStoredRaw(storage, storageKey, beforeRaw, raw)) {
+    return { status: "indeterminate", reason: "storage_state_unknown" };
+  }
+  return { status: "blocked", reason: "verification_failed" };
+}
+
+/** Free space for the event checkpoint after its quota failure. Relocate the
+ * exact persisted projection, including any drafts or pending local changes. */
+export async function makeRoomForCentralCheckpoint(
+  storageKey: string,
+  isCurrent: () => boolean,
+): Promise<boolean> {
+  try {
+    if (!isCurrent()) return false;
+    const storage = localStorage;
+    const before = storage.getItem(storageKey);
+    if (!before) return false;
+    if (before.startsWith(INDEXED_APP_DATA_PREFIX)) {
+      await hydrateIndexedAppData(before, storageKey);
+    }
+    if (!isCurrent() || storage.getItem(storageKey) !== before) return false;
+    const parsed = parseStoredData(before, storageKey);
+    if (!isRecord(parsed)) return false;
+    const raw = await prepareIndexedAppData(storageKey, parsed);
+    if (raw.length >= before.length) return false;
+    const result = publishVerifiedIndexedPointer(storage, storageKey, before, raw, isCurrent);
+    if (result.status !== "applied") return false;
+    const cached = matchingPersistedSnapshotCache(storage, storageKey, before);
+    persistedSnapshotCache = { ...cached, storage, storageKey, raw, parsed };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Move a quota-blocked full snapshot to verified IndexedDB, not another
  * compressed localStorage copy. No cursor/state is published before readback.
  * The original remains intact until the small pointer is safely committed.
@@ -2300,21 +2346,11 @@ export async function saveDataAsync(
     const base = beforeRaw === null ? undefined : parseStoredData(beforeRaw, storageKey);
     const projected = projectAppDataForPersistence(data, base);
     const raw = await prepareIndexedAppData(storageKey, projected);
-    if (options.isCurrent?.() === false || storage.getItem(storageKey) !== beforeRaw) {
-      return { status: "blocked", reason: "stale_precondition" };
-    }
-    let error: unknown;
-    try { storage.setItem(storageKey, raw); } catch (caught) { error = caught; }
-    const readback = storage.getItem(storageKey);
-    if (error === undefined && readback === raw) {
+    const result = publishVerifiedIndexedPointer(storage, storageKey, beforeRaw, raw, options.isCurrent);
+    if (result.status === "applied") {
       rememberPersistedSnapshot(storage, storageKey, raw, { parsed: projected, equivalentData: data });
-      return { status: "applied" };
     }
-    if (readback === beforeRaw) return first;
-    if (readback !== raw || !restoreStoredRaw(storage, storageKey, beforeRaw, raw)) {
-      return { status: "indeterminate", reason: "storage_state_unknown" };
-    }
-    return { status: "blocked", reason: "verification_failed" };
+    return result;
   } catch {
     // Never delete the original or pretend a failed IDB write is durable.
     try {

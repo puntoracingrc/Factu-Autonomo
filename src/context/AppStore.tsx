@@ -1799,6 +1799,7 @@ export function AppStoreProvider({
       return syncCentralBusinessEventsIntoAppData(
         { ownerScope, limit: options.limit },
         {
+          workspaceStorageKey: storageKey,
           getCurrentData: () => baseline,
           commit: (expected, build) =>
             commitCentralAppDataAsync(expected, build),
@@ -1980,6 +1981,14 @@ export function AppStoreProvider({
         adoptCentralBusinessEventsFromServerIntoAppData,
         selectCentralBusinessServerAdoptionBaseline,
       } = await import("@/lib/central-business-authority/events-app-data-sync");
+      await readPersistedDataSnapshotPreferPersistentCache({ storageKey });
+      if (!workspaceIsActive()) {
+        return {
+          ok: false, schema: "CENTRAL_BUSINESS_EVENTS_APP_DATA_SYNC_V1",
+          code: "WORKSPACE_CHANGED", message: "La empresa activa ha cambiado.",
+          retryable: false, nextSequence: 0,
+        };
+      }
       const memory = dataRef.current;
       const baseline = selectCentralBusinessServerAdoptionBaseline({
         memory,
@@ -2015,15 +2024,16 @@ export function AppStoreProvider({
           maxPages: options.maxPages,
         },
         {
+          workspaceStorageKey: storageKey,
           getCurrentData: () => baseline,
           commit: (expected, build) =>
-            commitDurableAppData(expected, build, {
+            commitCentralAppDataAsync(expected, build, {
               trackLegacyChanges: false,
             }),
         },
       );
     },
-    [commitDurableAppData, inspectPersistedData, readPersistedDataSnapshot],
+    [commitCentralAppDataAsync, inspectPersistedData, readPersistedDataSnapshot, storageKey, workspaceIsActive],
   );
 
   const retireLegacyPendingChangesAfterCentralAdoption = useCallback(

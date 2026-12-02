@@ -256,6 +256,15 @@ Las entradas legacy que ya existan se conservan sin alteraciones hasta una
 accion explicita de migracion o restauracion, y cualquier guardado local fuera
 del contrato central mantiene el seguimiento anterior.
 
+El guardado de una página central y el de su cursor comparten la cuota local
+del navegador. Si cabe la página pero el navegador rechaza su índice de
+versiones por cuota, Factu puede trasladar la proyección exacta de la empresa
+activa a la base IndexedDB verificada de ADR-0005 V21. Comprueba el vínculo de
+empresa, la copia original y la cola antes de publicar el puntero y de
+reintentar el cursor. Una base ausente, un cambio concurrente o un fallo de
+verificación conservan el bloqueo. Esta recepción también se aplica al primer
+arranque desde el servidor. La prueba está en `event-checkpoint-quota.test.ts`.
+
 Para una cuenta cloud nueva incluida en el rollout, el sincronizador legacy se
 retira desde el primer arranque central, pero su cola local no se borra. La
 preparacion automatica recibe eventos, compara el snapshot operativo y crea
