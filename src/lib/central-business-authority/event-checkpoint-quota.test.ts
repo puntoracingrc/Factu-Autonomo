@@ -53,7 +53,7 @@ beforeEach(() => {
   vi.stubGlobal("localStorage", storage);
   vi.stubGlobal("indexedDB", new IDBFactory());
   setActiveWorkspaceOwnerScope(owner);
-  expect(initializeWorkspaceStorage({ scope, storage, emptyRaw: "{}", source: "server" })).toBe(true);
+  expect(initializeWorkspaceStorage({ scope, storage, initialRaw: "{}", source: "server" })).toBe(true);
   storage.setItem(other, "otra empresa");
   storage.limit = storage.used + pageRaw.length;
 });

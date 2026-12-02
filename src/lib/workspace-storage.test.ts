@@ -287,7 +287,7 @@ describe("workspace storage isolation", () => {
     expect(
       initializeWorkspaceStorage({
         scope,
-        emptyRaw: EMPTY_RAW,
+        initialRaw: EMPTY_RAW,
         source: "server",
         storage,
         requireServerAdoption: true,

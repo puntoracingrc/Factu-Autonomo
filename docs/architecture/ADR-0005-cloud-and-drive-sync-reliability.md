@@ -1,8 +1,8 @@
 # ADR-0005: Fiabilidad de la nube y Google Drive
 
 - Estado: aceptado
-- Versión: 24
-- Fecha: 2026-10-20
+- Versión: 25
+- Fecha: 2026-12-02
 
 > Desde V12, la parte de sincronización genérica descrita históricamente en
 > este ADR queda reemplazada por ADR-0010 y ADR-0011. Siguen vigentes sus
@@ -31,6 +31,19 @@ tokens caducados o respuestas aceptadas sin una lectura posterior del archivo.
 Un estado visual «sincronizado» no es suficiente para confirmar durabilidad.
 
 ## Decisión
+
+### Recuperar un navegador desde el servidor (V25)
+
+Cuando falta la base de IndexedDB de una empresa ya vinculada, la persona
+autenticada puede solicitar una nueva lectura de esa empresa. La app prepara
+el histórico, los eventos de negocio, las facturas y el expediente fiscal en
+memoria, con los controles de acceso, integridad y paginación de cada lectura.
+Exige contenido confirmado y un cursor de negocio que cubra el último
+recibido en ese navegador. Archiva el fragmento original por empresa con
+lectura de verificación y prepara una nueva copia íntegra en IndexedDB.
+Comprueba de nuevo sesión, empresa, fragmento y cola antes de cambiar la
+referencia local. Toda operación pendiente, cambio concurrente o descarga
+fallida conserva el bloqueo. La descarga no propaga el fragmento al servidor.
 
 ### Recepción ligera e indicador de recuperación (V24)
 
