@@ -1,7 +1,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { parseQuickIntent, QUICK_METHODS, quickPaymentTerms, quickTotals, type QuickBootstrap, type QuickIntent, type QuickReceipt } from "@/lib/quick-invoicing/model";
 import type { Client, LineItem } from "@/lib/types";
-import { readLocal, saveLocal, type QuickLocalState } from "./storage";
+import { getQuickDeviceToken, readLocal, saveLocal, type QuickLocalState } from "./storage";
+import { ticketReturnUrl } from "@/ticket-app/auth-return";
 import { escapeHtml as escape } from "./html";
 import { quickAccessScreen } from "./access-screen";
 import { quickCustomer, quickCustomerCard, type QuickCustomer } from "./customer";
@@ -566,9 +567,7 @@ async function initialize() {
     if (!config.url || !config.anonKey) throw new Error("El acceso rápido aún no está configurado.");
     auth = createClient(config.url,config.anonKey,{ auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true} });
   }
-  const storedDevice = (await readLocal("__device__"))?.deviceToken;
-  deviceToken = storedDevice || crypto.randomUUID();
-  if (!storedDevice) await saveLocal("__device__",{deviceToken});
+  deviceToken = await getQuickDeviceToken();
   const session = await auth.auth.getSession();
   if (!session.data.session) { loginScreen(); return; }
   bootstrap = await api<QuickBootstrap>("bootstrap");
@@ -610,6 +609,11 @@ async function startAccess() {
     else root.innerHTML = quickAccessScreen(message,"retry");
   } finally { accessBusy = false; }
 }
-mountQuickInstall(document.querySelector<HTMLElement>("#quick-install")!);
-if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/rapido/sw.js",{scope:"/rapido/"}).catch(() => undefined);
-void startAccess();
+let ticketReturn: string | null = null;
+try { ticketReturn = ticketReturnUrl(new URL(location.href), localStorage); } catch { /* Standard Fast sign-in still works. */ }
+if (ticketReturn) location.replace(ticketReturn);
+else {
+  mountQuickInstall(document.querySelector<HTMLElement>("#quick-install")!);
+  if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/rapido/sw.js",{scope:"/rapido/"}).catch(() => undefined);
+  void startAccess();
+}

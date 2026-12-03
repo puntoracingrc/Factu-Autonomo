@@ -29,6 +29,22 @@ export async function readLocal(key: string): Promise<QuickLocalState | undefine
     request.onerror = () => reject(request.error);
   });
 }
+/** Both mobile apps can launch together on first use. Claim one device atomically. */
+export async function getQuickDeviceToken(): Promise<string> {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("state", "readwrite");
+    const store = tx.objectStore("state");
+    const request = store.get("__device__");
+    let token: string;
+    request.onsuccess = () => {
+      token = request.result?.deviceToken || crypto.randomUUID();
+      if (!request.result?.deviceToken) store.put({ deviceToken: token }, "__device__");
+    };
+    tx.oncomplete = () => resolve(token);
+    tx.onabort = () => reject(new Error("No se pudo identificar este dispositivo."));
+  });
+}
 export async function saveLocal(key: string, state: QuickLocalState): Promise<void> {
   const db = await open();
   return new Promise((resolve,reject) => {

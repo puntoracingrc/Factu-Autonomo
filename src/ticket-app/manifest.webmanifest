@@ -1,0 +1,11 @@
+{
+  "id": "/tickets/", "name": "Factu Gastos", "short_name": "Gastos",
+  "start_url": "/tickets/index.html", "scope": "/tickets/", "display": "standalone",
+  "lang": "es", "theme_color": "#182e3c", "background_color": "#f7f8f6",
+  "icons": [
+    { "src": "/tickets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/tickets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "related_applications": [{ "platform": "webapp", "url": "/tickets/manifest.webmanifest", "id": "https://fast.facturacion-autonomos.app/tickets/" }],
+  "prefer_related_applications": false
+}

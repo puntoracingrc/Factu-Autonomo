@@ -44,7 +44,7 @@ export function rejectOversizedContentLength(
     : null;
 }
 
-async function readBytes(
+export async function readBytes(
   request: Request,
   options: ReadBodyOptions,
 ): Promise<ReadBodyResult<Uint8Array>> {

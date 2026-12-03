@@ -37,6 +37,9 @@
 /src/lib/expense-inbox*                                @puntoracingrc
 /src/lib/expense-original-archive*                     @puntoracingrc
 /src/lib/expense-originals/**                          @puntoracingrc
+/src/ticket-app/**                                    @puntoracingrc
+/scripts/build-ticket-app.mjs                         @puntoracingrc
+/src/components/expenses/InboxTicketPhoto.tsx         @puntoracingrc
 /src/app/api/expenses/**                              @puntoracingrc
 /src/components/expenses/ExpenseOriginal*              @puntoracingrc
 /src/hooks/useExpenseOriginals.ts                      @puntoracingrc

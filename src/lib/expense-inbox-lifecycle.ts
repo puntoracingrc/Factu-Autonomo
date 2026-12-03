@@ -18,6 +18,6 @@ export function closeExpenseInboxItemLocally(
   const closed = items.find((item) => item.id === itemId);
   return {
     items: items.filter((item) => item.id !== itemId),
-    removedPending: closed?.status === "pending",
+    removedPending: closed?.status === "pending" || (closed?.status === "processing" && closed.source === "mobile_camera"),
   };
 }

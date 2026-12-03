@@ -24,11 +24,15 @@ export async function downloadExpenseOriginal(
   expenseId: string,
   scope: string,
 ) {
-  const response = await requestOriginal(
-    `/api/expenses/${encodeURIComponent(expenseId)}/original`,
-    {},
-    scope,
-  );
+  return downloadVerifiedOriginal(`/api/expenses/${encodeURIComponent(expenseId)}/original`, scope);
+}
+
+export async function downloadTicketPhoto(id: string, scope: string, signal: AbortSignal) {
+  return downloadVerifiedOriginal(`/api/expense-inbox/${encodeURIComponent(id)}/photo`, scope, signal);
+}
+
+async function downloadVerifiedOriginal(path: string, scope: string, signal?: AbortSignal) {
+  const response = await requestOriginal(path, { signal }, scope);
   const rawName = response.headers
     .get("Content-Disposition")
     ?.match(/filename\*=UTF-8''([^;]+)/iu)?.[1];

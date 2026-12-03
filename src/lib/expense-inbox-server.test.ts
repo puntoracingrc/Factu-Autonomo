@@ -96,6 +96,13 @@ class FakeQuery {
 
   constructor(private readonly table: string) {}
 
+  or(expression: string) {
+    if (expression !== "status.in.(pending,error),and(source.eq.mobile_camera,status.eq.processing)") throw new Error(expression);
+    this.filters.push(row => row.status === "pending" || row.status === "error" ||
+      (row.source === "mobile_camera" && row.status === "processing"));
+    return this;
+  }
+
   select() {
     return this;
   }

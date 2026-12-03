@@ -104,6 +104,7 @@ import type {
   RecurringExpenseFrequency,
 } from "@/lib/types";
 import type { ExpenseInboxItem } from "@/lib/expense-inbox";
+import { InboxTicketPhoto } from "@/components/expenses/InboxTicketPhoto";
 import { expenseAlreadySavedFromInbox } from "@/lib/expense-inbox-lifecycle";
 
 import { reviewExpenseCatalogCosts } from "@/lib/expense-catalog-costs";
@@ -261,6 +262,7 @@ export default function NuevoGastoPage() {
   const [loadedInboxItemId, setLoadedInboxItemId] = useState<string | null>(
     null,
   );
+  const [ticketPhotoId, setTicketPhotoId] = useState<string | null>(null);
   const [inboxLoadError, setInboxLoadError] = useState<string | null>(null);
   const [vatSubmitError, setVatSubmitError] = useState<string | null>(null);
   const [saveSubmitError, setSaveSubmitError] = useState<string | null>(null);
@@ -478,6 +480,26 @@ export default function NuevoGastoPage() {
           return;
         }
 
+        const mobileTicket = body.item.source === "mobile_camera";
+        if (mobileTicket && body.item.status !== "pending" && body.item.status !== "processing") {
+          setInboxLoadError("Este ticket ya salió de pendientes.");
+          setLoadedInboxItemId(inboxItemId);
+          return;
+        }
+        if (mobileTicket) setTicketPhotoId(body.item.id);
+        if (mobileTicket && !body.item.scanPayload) {
+          setActiveInboxItemId(body.item.id);
+          setLoadedInboxItemId(inboxItemId);
+          setBusinessKind("quick_ticket");
+          setExpenseOrigin("scan");
+          setSaveSupplier(false);
+          setCategory("Otros");
+          setIvaPercent(0);
+          setScanHint(body.item.scanError
+            ? "Introduce el importe y los datos que veas en la foto."
+            : "La IA está leyendo el ticket. Puedes volver al buzón para ver el resultado o rellenar los datos ahora.");
+          return;
+        }
         if (!body.item.scanPayload) {
           setInboxLoadError(
             body.item.scanError ??
@@ -496,7 +518,8 @@ export default function NuevoGastoPage() {
         setActiveInboxItemId(body.item.id);
         setLoadedInboxItemId(inboxItemId);
         setScanHint(
-          `Factura recibida por email: ${body.item.attachmentFilename}. Revisa y guarda para quitarla del buzón.`,
+          mobileTicket ? "Revisa los datos leídos de la foto antes de guardar." :
+            `Factura recibida por email: ${body.item.attachmentFilename}. Revisa y guarda para quitarla del buzón.`,
         );
       } catch {
         if (!cancelled) {
@@ -1744,6 +1767,7 @@ export default function NuevoGastoPage() {
   async function handleSubmitOperation() {
     const originalOwnerScope = getActiveWorkspaceOwnerScope();
     if (storageStateUnknown) return;
+    if (inboxItemId && activeInboxItemId !== inboxItemId) return;
     if (
       activeInboxItemId &&
       expenseAlreadySavedFromInbox(data.expenses, activeInboxItemId)
@@ -2193,7 +2217,8 @@ export default function NuevoGastoPage() {
         }
       />
       <div className="space-y-5">
-        {!editingRequested && (
+        {ticketPhotoId && ticketPhotoId === activeInboxItemId && <InboxTicketPhoto id={ticketPhotoId} />}
+        {!editingRequested && !inboxItemId && (
           <ExpenseScanCard
             onScanned={applyScanResult}
             onScanProgress={setScanProgress}
@@ -3543,7 +3568,7 @@ export default function NuevoGastoPage() {
           <Button
             fullWidth
             onClick={() => void handleSubmit()}
-            disabled={Boolean(blockingDuplicateExpense) || storageStateUnknown || saveSubmitBusy}
+            disabled={Boolean(blockingDuplicateExpense) || storageStateUnknown || saveSubmitBusy || Boolean(inboxItemId && activeInboxItemId !== inboxItemId)}
           >
             {saveSubmitBusy
               ? "Guardando…"

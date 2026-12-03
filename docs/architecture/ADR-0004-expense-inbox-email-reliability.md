@@ -1,8 +1,8 @@
 # ADR-0004 - Fiabilidad del buzón de gastos por email
 
 - Estado: aceptada
-- Versión: 8
-- Fecha: 2026-10-28
+- Versión: 9
+- Fecha: 2026-12-04
 - Ámbito: recepción de facturas de proveedores por email mediante Resend
 
 ## Contexto
@@ -27,6 +27,12 @@ entregado, y la configuración general podía escoger un remitente distinto del
 subdominio autenticado para Resend.
 
 ## Decisión
+
+### V9. Tickets fotografiados desde Factu Gastos
+
+La app instalable de `/tickets/` usa la empresa, la sesión confirmada y el dispositivo autorizados en Fast. A petición del propietario, confirmar una foto la envía al buzón para revisarla después. El servidor relee el archivo privado de la empresa y confirma la entrada por su SHA-256 antes de acusar recibo. La foto y el correo comparten la restricción única por empresa y contenido. Una repetición respeta incluso una entrada ya revisada o descartada. Las fotos llegan con origen `mobile_camera`.
+
+El lector habitual de Gastos analiza el ticket después de la recepción y con la cuota de la empresa. Reclama una sola lectura por entrada. Un análisis interrumpido puede retomarse al consultar el buzón. Una revisión o un descarte concurrentes prevalecen sobre un resultado de IA tardío. La foto permanece accesible para revisión manual y el gasto confirmado conserva su vínculo a la entrada. La aplicación de captura no carga las colecciones del programa ni almacena fotografías en el navegador.
 
 ### V8: dirección corta sin cambiar el buzón
 

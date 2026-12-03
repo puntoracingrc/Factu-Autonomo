@@ -1,4 +1,6 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { mobileTicketNeedsAnalysis } from "@/lib/expense-inbox";
+import { analyzeMobileTicket } from "@/lib/expense-originals/mobile-ticket";
 import { getCompanyRouteAuthFromBearer } from "@/lib/companies/server";
 import { FACTU_COMPANY_HEADER } from "@/lib/companies/types";
 import {
@@ -107,12 +109,20 @@ export async function GET(request: Request) {
     }
 
     const items = await listExpenseInboxItems(auth.userId);
+    // Pick up admissions interrupted between durable receipt and background analysis.
+    const waiting = items.filter(item => mobileTicketNeedsAnalysis(item)).slice(0, 3);
+    if (waiting.length) after(async () => {
+      await Promise.all(waiting.map(item => analyzeMobileTicket({
+        userId: auth.userId, billingUserId: auth.billingUserId, companyId: auth.companyId,
+        email: auth.userEmail ?? undefined, id: item.id,
+      })));
+    });
     return privateJson({
       alias,
       deliveryStatus,
       copyRecipient,
       items,
-      pendingCount: items.filter((item) => item.status === "pending").length,
+      pendingCount: items.filter((item) => item.status === "pending" || item.status === "processing").length,
       errorCount: items.filter((item) => item.status === "error").length,
     });
   } catch (error) {
@@ -204,6 +214,12 @@ export async function PATCH(request: Request) {
       );
       if (!retryRateLimit.allowed) {
         return withPrivateHeaders(rateLimitExceededResponse(retryRateLimit));
+      }
+      const existing = await getExpenseInboxItem(auth.userId, id);
+      if (existing?.source === "mobile_camera") {
+        await analyzeMobileTicket({ userId: auth.userId, billingUserId: auth.billingUserId,
+          companyId: auth.companyId, email: auth.userEmail ?? undefined, id }, true);
+        return privateJson({ item: await getExpenseInboxItem(auth.userId, id) });
       }
       const item = await retryExpenseInboxItem({
         userId: auth.userId,

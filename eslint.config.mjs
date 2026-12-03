@@ -18,6 +18,7 @@ const eslintConfig = [
       "build/**",
       "public/ocr/**",
       "public/rapido/**",
+      "public/tickets/**",
       "public/catalogo/**",
       "next-env.d.ts",
     ],

@@ -1,8 +1,10 @@
 # ADR-0005: Fiabilidad de la nube y Google Drive
 
 - Estado: aceptado
-- Versión: 25
-- Fecha: 2026-12-02
+- Versión: 26
+- Fecha: 2026-12-04
+
+En V26, la captura móvil solicitada por el propietario usa el archivo privado de V22. El servidor verifica los bytes, su tamaño y su huella antes de confirmar la recepción. El buzón y la lectura posterior se rigen por ADR-0004 V9. Los importes se incorporan al gasto al guardar la revisión.
 
 > Desde V12, la parte de sincronización genérica descrita históricamente en
 > este ADR queda reemplazada por ADR-0010 y ADR-0011. Siguen vigentes sus
