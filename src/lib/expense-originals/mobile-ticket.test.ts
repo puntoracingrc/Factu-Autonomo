@@ -63,7 +63,7 @@ describe("normal Gastos AI processing after a durable mobile receipt", () => {
 
   it("passes the verified image to the normal scanner once and leaves its result pending for review", async () => {
     await Promise.all([analyzeMobileTicket(context), analyzeMobileTicket(context)]);
-    expect(mocks.scan).toHaveBeenCalledExactlyOnceWith(bytes.toString("base64"), metadata.mime_type);
+    expect(mocks.scan).toHaveBeenCalledExactlyOnceWith(bytes.toString("base64"), metadata.mime_type, expect.any(AbortSignal));
     expect(mocks.original).toHaveBeenCalledExactlyOnceWith(metadata);
     expect(mocks.consume).toHaveBeenCalledExactlyOnceWith(context.billingUserId);
     expect(row).toMatchObject({ status: "pending", scan_payload: scan, scan_error: null });

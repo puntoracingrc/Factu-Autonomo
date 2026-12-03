@@ -160,6 +160,7 @@ function buildScanContent(base64: string, mimeType: string, pdfTextRows = "") {
 export async function extractExpenseFromImage(
   base64: string,
   mimeType: string,
+  signal?: AbortSignal,
 ): Promise<ExpenseScanExtractionResult> {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) {
@@ -188,6 +189,7 @@ export async function extractExpenseFromImage(
   try {
     response = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
+      signal,
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",

@@ -7,7 +7,7 @@ const storage = {
   getItem: (key: string) => values.get(key) ?? null,
   setItem: (key: string, value: string) => values.set(key, value),
   removeItem: (key: string) => values.delete(key),
-} as Storage;
+};
 
 describe("return from the shared Google login", () => {
   beforeEach(() => values.clear());

@@ -57,6 +57,8 @@ export async function analyzeMobileTicket(input: {
   const { data: claimed, error: claimError } = await claim.select("id").maybeSingle();
   if (claimError) throw claimError;
   if (!claimed) return;
+  // Leave time in the background invocation to make a slow provider call retryable.
+  const signal = AbortSignal.timeout(45_000);
   let payload = null;
   let message: string | null = "Puedes introducir los datos mirando la foto.";
   try {
@@ -64,7 +66,7 @@ export async function analyzeMobileTicket(input: {
     const gate = unlimited ? { allowed: true, reason: undefined } : await consumeExpenseScan(input.billingUserId);
     if (gate.allowed) {
       const { record, bytes } = await readMobileTicket(input.userId, input.id);
-      const scan = await extractExpenseFromImage(Buffer.from(bytes).toString("base64"), record.mime_type);
+      const scan = await extractExpenseFromImage(Buffer.from(bytes).toString("base64"), record.mime_type, signal);
       if (scan.data) { payload = scan.data; message = null; }
       else if (scan.error) message = scan.error;
     } else if (gate.reason) message = gate.reason;
