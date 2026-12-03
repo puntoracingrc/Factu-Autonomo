@@ -114,6 +114,10 @@ acceptance("Factu Rápido: real isolated PostgreSQL authority and durable custom
       delete from public.quick_document_operations where user_id in (${ids});
       delete from public.quick_cancelled_operations where actor_user_id in (${ids});
       delete from public.quick_invoicing_access where actor_user_id in (${ids});
+      delete from public.expense_original_files where user_id in (${ids});
+      delete from public.expense_inbox_items where user_id in (${ids});
+      delete from public.expense_inbox_alias_history where user_id in (${ids});
+      delete from public.expense_inbox_aliases where user_id in (${ids});
       delete from public.central_business_outbox where user_id in (${ids});
       delete from public.central_business_commands where user_id in (${ids});
       delete from public.central_business_entities where user_id in (${ids});
@@ -606,6 +610,72 @@ acceptance("Factu Rápido: real isolated PostgreSQL authority and durable custom
       expect(invoices.data).toHaveLength(1);
       expect(quotes.data).toHaveLength(1);
     } finally {
+      await admin.from("quick_invoicing_access").update({ company_id: actor.id }).eq("actor_user_id", actor.id);
+    }
+  });
+
+  it("admits a phone photo once and keeps its exact bytes before and after the expense review in an independent company", async () => {
+    const actor = users[0];
+    const company = await admin.rpc("create_app_company_v1", {
+      p_actor_user_id: actor.id, p_actor_email: actor.email, p_name: "Tickets SL sintética",
+    }).single<{ company_id: string; data_owner_id: string }>();
+    expect(company.error).toBeNull();
+    const { company_id: companyId, data_owner_id: workspaceId } = company.data!;
+    independentCompanyIds.push(companyId, workspaceId);
+    expect((await admin.from("central_business_entities").insert({
+      user_id: workspaceId, entity_type: "profile", entity_id: "profile", current_version: 1, deleted: false,
+      current_payload: syntheticProfile, content_hash: "synthetic-ticket", actor_device_id: "fixture", actor_session_hash: "fixture",
+    })).error).toBeNull();
+    const bytes = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64"));
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    const headers = { Authorization: `Bearer ${actor.token}`, "X-Factu-Device-Token": "synthetic-independent-quick-012345678901234567890", "X-Factu-Company-Id": companyId };
+    const uploadHeaders = { ...headers, "Content-Type": "image/png", "X-Factu-File-Name": "parking.png" };
+    const url = appUrl + "/api/factu-rapido/ticket";
+    const upload = () => fetch(url, { method: "POST", headers: uploadHeaders, body: bytes });
+    try {
+      expect((await admin.from("quick_invoicing_access").update({ company_id: companyId }).eq("actor_user_id", actor.id)).error).toBeNull();
+      expect((await fetch(url)).status).toBe(401);
+      const opened = await fetch(url, { headers });
+      expect({ status: opened.status, body: await opened.json() }).toMatchObject({ status: 200, body: { companyId, actorId: actor.id, companyName: "Tickets SL sintética" } });
+      expect((await fetch(url, { method: "POST", headers: { ...uploadHeaders, "X-Factu-Company-Id": actor.id }, body: bytes })).status).toBe(403);
+      expect((await fetch(url, { method: "POST", headers: uploadHeaders, body: "texto" })).status).toBe(400);
+
+      const first = await upload();
+      const receipt = await first.json();
+      expect({ status: first.status, receipt }).toMatchObject({ status: 201, receipt: { companyId, sha256: digest, duplicate: false, size: bytes.length, status: "pending" } });
+      const replay = await upload();
+      expect({ status: replay.status, receipt: await replay.json() }).toMatchObject({ status: 200, receipt: { id: receipt.id, duplicate: true, sha256: digest } });
+      const inboxUrl = appUrl + "/api/expense-inbox";
+      const itemResponse = await fetch(inboxUrl + "?id=" + receipt.id, { headers });
+      expect({ status: itemResponse.status, body: await itemResponse.json() }).toMatchObject({
+        status: 200, body: { item: { id: receipt.id, source: "mobile_camera", attachmentFilename: "parking.png" } },
+      });
+      const rows = await admin.from("expense_inbox_items").select("id").eq("user_id", workspaceId).eq("attachment_hash", "sha256:" + digest);
+      expect(rows.data).toEqual([{ id: receipt.id }]);
+      expect((await admin.from("central_business_entities").select("entity_id").eq("user_id", workspaceId).eq("entity_type", "expense")).data).toEqual([]);
+      const photoUrl = inboxUrl + "/" + receipt.id + "/photo";
+      const photo = await fetch(photoUrl, { headers });
+      expect(photo.status).toBe(200);
+      expect(photo.headers.get("X-Factu-Source-Sha256")).toBe(digest);
+      expect(new Uint8Array(await photo.arrayBuffer())).toEqual(bytes);
+      expect((await fetch(photoUrl, { headers: { ...headers, "X-Factu-Company-Id": actor.id } })).status).toBe(404);
+
+      const expenseId = randomUUID();
+      const json = { ...headers, "Content-Type": "application/json" };
+      const saved = await fetch(appUrl + "/api/central-business-authority/mutate", { method: "POST", headers: json, body: JSON.stringify({
+        idempotencyKey: "ticket-review-" + expenseId, operationKind: "upsert", entityType: "expense", entityId: expenseId, expectedVersion: 0,
+        payload: { id: expenseId, date: "2026-12-04", supplierName: "Aparcamiento de prueba", description: "Estacionamiento", amount: 6.05,
+          ivaPercent: 21, paymentMethod: "Tarjeta", category: "Transporte", origin: "scan", businessKind: "quick_ticket", sourceInboxItemId: receipt.id, createdAt: now },
+      }) });
+      expect({ status: saved.status, body: await saved.json() }).toMatchObject({ status: 200, body: { ok: true } });
+      expect((await fetch(inboxUrl, { method: "PATCH", headers: json, body: JSON.stringify({ id: receipt.id, status: "processed" }) })).status).toBe(200);
+      const linked = await fetch(appUrl + "/api/expenses/" + expenseId + "/original", { headers });
+      expect(linked.status).toBe(200);
+      expect(new Uint8Array(await linked.arrayBuffer())).toEqual(bytes);
+      const posted = await upload();
+      expect(await posted.json()).toMatchObject({ id: receipt.id, duplicate: true, status: "processed" });
+    } finally {
+      await admin.storage.from("factu-expense-originals").remove([workspaceId + "/" + digest]);
       await admin.from("quick_invoicing_access").update({ company_id: actor.id }).eq("actor_user_id", actor.id);
     }
   });

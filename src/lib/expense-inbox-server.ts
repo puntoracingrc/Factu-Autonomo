@@ -58,6 +58,8 @@ interface ExpenseInboxAliasRow {
 
 interface ExpenseInboxItemRow {
   id: string;
+  source?: string;
+  updated_at?: string;
   user_id: string;
   alias_token: string;
   from_email: string | null;
@@ -256,6 +258,8 @@ async function sendExpenseInboxCompanyCopy(input: {
 function mapItem(row: ExpenseInboxItemRow): ExpenseInboxItem {
   return {
     id: row.id,
+    source: row.source === "mobile_camera" ? "mobile_camera" : "email_forward",
+    updatedAt: row.updated_at,
     fromEmail: row.from_email ?? undefined,
     fromName: row.from_name ?? undefined,
     subject: row.subject ?? undefined,
@@ -485,6 +489,8 @@ export async function listExpenseInboxItems(
     .select(
       [
         "id",
+        "source",
+        "updated_at",
         "user_id",
         "alias_token",
         "from_email",
@@ -506,7 +512,7 @@ export async function listExpenseInboxItems(
     .limit(30);
 
   if (status === "open") {
-    query = query.in("status", ["pending", "error"]);
+    query = query.or("status.in.(pending,error),and(source.eq.mobile_camera,status.eq.processing)");
   } else {
     query = query.eq("status", status);
   }
@@ -526,6 +532,8 @@ export async function getExpenseInboxItem(
     .select(
       [
         "id",
+        "source",
+        "updated_at",
         "user_id",
         "alias_token",
         "from_email",
@@ -562,14 +570,14 @@ export async function getExpenseInboxOriginalAttachment(input: {
   const { data, error } = await admin
     .from("expense_inbox_items")
     .select(
-      "id,user_id,alias_token,from_email,from_name,subject,received_at,attachment_filename,attachment_content_type,attachment_size,attachment_hash,status,scan_payload,scan_error,source_email_id,source_attachment_id,created_at",
+      "id,user_id,source,alias_token,from_email,from_name,subject,received_at,attachment_filename,attachment_content_type,attachment_size,attachment_hash,status,scan_payload,scan_error,source_email_id,source_attachment_id,created_at",
     )
     .eq("user_id", input.userId)
     .eq("id", input.itemId)
     .maybeSingle();
   if (error) throw error;
   const row = data as unknown as ExpenseInboxItemRow | null;
-  if (!row || (row.status !== "pending" && row.status !== "processed")) {
+  if (!row || row.source === "mobile_camera" || (row.status !== "pending" && row.status !== "processed")) {
     return null;
   }
 

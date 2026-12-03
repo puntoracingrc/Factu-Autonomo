@@ -63,6 +63,8 @@ export interface ResendReceivedEmailMetadata {
 
 export interface ExpenseInboxItem {
   id: string;
+  source?: "mobile_camera" | "email_forward";
+  updatedAt?: string;
   fromEmail?: string;
   fromName?: string;
   subject?: string;
@@ -86,6 +88,12 @@ export function isExpenseInboxQuotaError(value: unknown): boolean {
     normalized.includes("unidades ia incluidas") ||
     normalized.includes("no quedan escaneos ia")
   );
+}
+
+export function mobileTicketNeedsAnalysis(item: ExpenseInboxItem, now = Date.now()): boolean {
+  if (item.source !== "mobile_camera" || item.scanPayload || item.scanError) return false;
+  return item.status === "pending" || (item.status === "processing" &&
+    Date.parse(item.updatedAt ?? item.createdAt) < now - 120_000);
 }
 
 export function shouldRetryExpenseInboxItem(input: {

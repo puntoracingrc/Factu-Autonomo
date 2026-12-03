@@ -90,6 +90,7 @@ const expectedMethods: Record<string, string[]> = {
   ],
   "expense-deductibility/evaluate/route.ts": ["POST"],
   "expense-inbox/[id]/original/route.ts": ["GET"],
+  "expense-inbox/[id]/photo/route.ts": ["GET"],
   "fiscal-calendar/events/route.ts": ["GET"],
   "fiscal-notifications/support/route.ts": ["POST"],
   "email/payment-reminder/route.ts": ["POST"],
@@ -104,6 +105,7 @@ const expectedMethods: Record<string, string[]> = {
   "expenses/originals/status/route.ts": ["POST"],
   "factu-rapido/[action]/route.ts": ["GET", "POST"],
   "factu-rapido/autofill/route.ts": ["POST"],
+  "factu-rapido/ticket/route.ts": ["GET", "POST"],
   "factu-rapido/payment/route.ts": ["GET", "POST"],
   "factu-rapido/collection/route.ts": ["GET", "POST"],
   "google-auth/token/route.ts": ["POST"],
@@ -202,6 +204,7 @@ const bearerRoutes = [
   "email/payment-reminder/route.ts",
   "email/welcome/route.ts",
   "expense-inbox/[id]/original/route.ts",
+  "expense-inbox/[id]/photo/route.ts",
   "expense-inbox/route.ts",
   "expenses/learning-contribution/route.ts",
   "expenses/learning-consent/route.ts",
@@ -254,7 +257,11 @@ const scheduledRoutes = [
 
 // Only GET config is public (the same public Supabase URL/anon key embedded
 // by the main app). Every catalog/document action has a private pilot guard.
-const quickPilotRoutes = ["factu-rapido/[action]/route.ts", "factu-rapido/autofill/route.ts", "factu-rapido/payment/route.ts", "factu-rapido/collection/route.ts"] as const;
+const quickPilotRoutes = ["factu-rapido/[action]/route.ts", "factu-rapido/autofill/route.ts", "factu-rapido/payment/route.ts", "factu-rapido/collection/route.ts", "factu-rapido/ticket/route.ts"] as const;
+
+const originalAuthRoutes: ReadonlySet<string> = new Set([
+  "expenses/[id]/original/route.ts", "expenses/originals/status/route.ts", "expense-inbox/[id]/photo/route.ts",
+]);
 
 const distributedRateLimitedRoutes = [
   ...adminRoutes,
@@ -265,6 +272,7 @@ const distributedRateLimitedRoutes = [
 ];
 
 const boundedBodyRoutes = [
+  "factu-rapido/ticket/route.ts",
   "factu-rapido/collection/route.ts",
   "factu-rapido/payment/route.ts",
   "webhooks/stripe-collections/route.ts",
@@ -386,7 +394,7 @@ describe("API security inventory", () => {
       );
     }
     for (const route of bearerRoutes) {
-      if (route === "expenses/[id]/original/route.ts" || route === "expenses/originals/status/route.ts") {
+      if (originalAuthRoutes.has(route)) {
         expect(sourceFor(route),route).toContain("originalRouteAuth(request");
         const guard=readFileSync(new URL("./expense-originals/route-auth.ts",import.meta.url),"utf8");
         expect(guard).toContain("getCompanyRouteAuthFromBearer(");
@@ -430,7 +438,8 @@ describe("API security inventory", () => {
     expect(route).not.toContain('action === "config"');
     expect(route).not.toMatch(/issueQuickDocument|runQuickCustomerJobs|after\(/);
     const guard = readFileSync(new URL("./quick-invoicing/server.ts", import.meta.url), "utf8");
-    expect(guard).toContain('options.purpose === "autofill" ? "quick_ai_autofill"');
+    expect(guard).toContain('autofill: "quick_ai_autofill"');
+    expect(guard).toContain("namespaces[options.purpose]");
   });
 
   it("keeps the security alert scheduler versioned and protected", () => {
@@ -453,7 +462,7 @@ describe("API security inventory", () => {
 
   it("keeps constrained routes behind distributed rate limiting", () => {
     for (const route of distributedRateLimitedRoutes) {
-      if (route === "expenses/[id]/original/route.ts" || route === "expenses/originals/status/route.ts") {
+      if (originalAuthRoutes.has(route)) {
         expect(sourceFor(route),route).toContain("originalRouteAuth(request");
         expect(readFileSync(new URL("./expense-originals/route-auth.ts",import.meta.url),"utf8")).toContain("checkRateLimit(");
         continue;
@@ -465,7 +474,7 @@ describe("API security inventory", () => {
   it("bounds every directly parsed request body", () => {
     for (const route of boundedBodyRoutes) {
       expect(sourceFor(route), route).toMatch(
-        /readJsonBody|readTextBody|rejectOversizedContentLength|validateRequestBodySize/,
+        /readJsonBody|readTextBody|readBytes|rejectOversizedContentLength|validateRequestBodySize/,
       );
     }
   });

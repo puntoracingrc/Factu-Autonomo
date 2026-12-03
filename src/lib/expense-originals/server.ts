@@ -49,7 +49,7 @@ function inboxArchiveHash(value: unknown): string | null {
 async function inboxRecord(userId: string, id: string) {
   const { data, error } = await originalsAdmin()
     .from("expense_inbox_items")
-    .select("attachment_hash,attachment_filename,status")
+    .select("attachment_hash,attachment_filename,status,source")
     .eq("user_id", userId)
     .eq("id", id)
     .maybeSingle();
@@ -62,7 +62,7 @@ async function inboxRecord(userId: string, id: string) {
   const hash = inboxArchiveHash(data?.attachment_hash);
   return data &&
     hash &&
-    (data.status === "processed" || data.status === "pending")
+    (data.status === "processed" || data.status === "pending" || (data.source === "mobile_camera" && data.status === "processing"))
     ? ({ ...data, attachment_hash: hash } as {
         attachment_hash: string;
         attachment_filename: string;
@@ -234,10 +234,10 @@ export async function listExpenseOriginalStatuses(
   if (inboxIds.length) {
     const response = await admin
       .from("expense_inbox_items")
-      .select("id,attachment_hash")
+      .select("id,attachment_hash,status,source")
       .eq("user_id", userId)
       .in("id", inboxIds)
-      .in("status", ["pending", "processed"]);
+      .in("status", ["pending", "processed", "processing"]);
     if (response.error)
       throw new ExpenseOriginalError(
         "UNAVAILABLE",
@@ -245,6 +245,7 @@ export async function listExpenseOriginalStatuses(
         "No se pudo consultar los originales del buzón.",
       );
     inboxRows = (response.data ?? []).flatMap((row) => {
+      if (row.status === "processing" && row.source !== "mobile_camera") return [];
       const hash = inboxArchiveHash(row.attachment_hash);
       return hash ? [{ id: row.id, attachment_hash: hash }] : [];
     });

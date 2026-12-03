@@ -25,6 +25,7 @@ const appNoStoreHeaders = [
 ];
 
 const appNoIndexRoutes = [
+  "/tickets/:path*",
   "/rapido/:path*",
   "/catalogo/:path*",
   "/admin/:path*",

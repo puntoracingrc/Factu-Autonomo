@@ -290,7 +290,7 @@ export function ExpenseInboxCard({
           currentItem.id === body.item?.id ? body.item : currentItem,
         ),
       );
-      if (body.item.status === "pending") {
+      if (item.status === "error" && body.item.status === "pending") {
         setPendingCount((count) => count + 1);
       }
     } catch {
@@ -352,8 +352,7 @@ export function ExpenseInboxCard({
               ) : null}
             </div>
             <p className="mt-1 text-sm text-slate-600">
-              Reenvía aquí facturas de proveedores. Quedan pendientes de
-              revisar.
+              Facturas de proveedores y tickets del móvil pendientes de revisar.
             </p>
           </div>
         </div>
@@ -447,7 +446,7 @@ export function ExpenseInboxCard({
             const vatView = expenseInboxItemVatView(item, vatExempt);
             const title =
               item.scanPayload?.expense.description ||
-              item.attachmentFilename ||
+              (item.source === "mobile_camera" ? "Ticket del móvil" : item.attachmentFilename) ||
               "Factura recibida";
             const canBuyScanPack =
               item.status === "error" &&
@@ -461,7 +460,7 @@ export function ExpenseInboxCard({
                 <div className="min-w-0">
                   <p className="truncate font-bold text-slate-900">{title}</p>
                   <p className="text-sm text-slate-500">
-                    {item.fromEmail ?? "Proveedor"} ·{" "}
+                    {item.source === "mobile_camera" ? "Foto del móvil" : item.fromEmail ?? "Proveedor"} ·{" "}
                     {formatShortDate(item.receivedAt)}
                     {vatView ? ` · ${vatView.amountLabel}` : ""}
                   </p>
@@ -478,7 +477,8 @@ export function ExpenseInboxCard({
                       {vatView.sourceLabel}
                     </span>
                   ) : null}
-                  {item.status === "error" && item.scanError ? (
+                  {item.source === "mobile_camera" && !item.scanPayload && !item.scanError && <p className="text-sm text-slate-600">Pendiente de lectura con IA</p>}
+                  {(item.status === "error" || item.source === "mobile_camera") && item.scanError ? (
                     <p className="mt-1 text-sm font-semibold text-red-700">
                       {item.scanError}
                     </p>
@@ -498,7 +498,7 @@ export function ExpenseInboxCard({
                       Comprar {scanPackLabel()}
                     </Button>
                   ) : null}
-                  {item.status === "error" && item.canRetry ? (
+                  {(item.status === "error" && item.canRetry) || (item.source === "mobile_camera" && item.scanError) ? (
                     <Button
                       variant="secondary"
                       onClick={() => void retryItem(item)}
@@ -512,7 +512,7 @@ export function ExpenseInboxCard({
                       Reintentar análisis
                     </Button>
                   ) : null}
-                  {item.status === "pending" ? (
+                  {item.status === "pending" || (item.source === "mobile_camera" && item.status === "processing") ? (
                     <Link
                       href={`/gastos/nuevo?inbox=${item.id}`}
                       className="inline-flex min-h-10 items-center justify-center rounded-xl bg-blue-600 px-4 text-sm font-bold text-white"
