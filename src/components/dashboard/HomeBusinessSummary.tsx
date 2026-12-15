@@ -18,10 +18,8 @@ import { Select } from "@/components/ui/Field";
 import { formatMoney, formatShortDate } from "@/lib/calculations";
 import { documentStatusLabel } from "@/lib/invoice-status-actions";
 import { expenseEditHref } from "@/lib/expense-links";
-import {
-  buildProductBusinessSummary,
-  type ProductBusinessSummary,
-} from "@/lib/product-business-summary";
+import { usePanelReport } from "@/hooks/usePanelReport";
+import type { ProductBusinessSummary } from "@/lib/product-business-summary";
 import {
   buildDashboardVisualCacheSnapshot,
   hasDashboardVisualCacheChanges,
@@ -32,7 +30,6 @@ import {
   PRODUCT_MONTH_NAMES,
   PRODUCT_QUARTERS,
   availableProductPeriodYears,
-  buildProductPeriodSummary,
   formatProductPeriodLabel,
   getDefaultProductPeriod,
   type ProductPeriodKind,
@@ -46,6 +43,7 @@ import type { AppData, Document, Expense } from "@/lib/types";
 
 interface HomeBusinessSummaryProps {
   data: AppData;
+  panel: ReturnType<typeof useBusinessSummary>;
 }
 
 interface FlowMetric {
@@ -63,46 +61,30 @@ interface FlowSegment {
   color: string;
 }
 
-export function HomeBusinessSummary({ data }: HomeBusinessSummaryProps) {
+export function useBusinessSummary(data: AppData) {
   const [expanded, setExpanded] = useState(true);
-  const [cacheUpdateDetected, setCacheUpdateDetected] = useState(false);
-  const [recentBlocksReady, setRecentBlocksReady] = useState(false);
-  const workspace = useWorkspaceStorage();
-  const demoMode = useDemoWorkspaceMode();
   const [period, setPeriod] = useState<ProductPeriodSelection>(() => ({
     ...getDefaultProductPeriod(),
     kind: "quarter",
   }));
+  const report = usePanelReport(data, expanded ? period : null);
+  return { expanded, setExpanded, period, setPeriod, report };
+}
+
+export function HomeBusinessSummary({ data, panel }: HomeBusinessSummaryProps) {
+  const { expanded, setExpanded, period, setPeriod, report } = panel;
+  const [cacheUpdateDetected, setCacheUpdateDetected] = useState(false);
+  const workspace = useWorkspaceStorage();
+  const demoMode = useDemoWorkspaceMode();
   const years = useMemo(
     () => availableProductPeriodYears(data.documents, data.expenses),
     [data.documents, data.expenses],
   );
-  const periodSummary = useMemo(
-    () => buildProductPeriodSummary(data, period),
-    [data, period],
-  );
-  const summary = periodSummary.business;
-  const recentSummary = useMemo(
-    () => (recentBlocksReady ? buildProductBusinessSummary(data) : null),
-    [data, recentBlocksReady],
-  );
+  const periodSummary = report?.periodSummary;
+  const recentSummary = report?.recentSummary;
 
   useEffect(() => {
-    if (!expanded) {
-      setRecentBlocksReady(false);
-      return;
-    }
-
-    setRecentBlocksReady(false);
-    const timeout = window.setTimeout(() => {
-      setRecentBlocksReady(true);
-    }, 0);
-
-    return () => window.clearTimeout(timeout);
-  }, [data, expanded]);
-
-  useEffect(() => {
-    if (demoMode || !recentSummary) return;
+    if (demoMode || !recentSummary || !periodSummary) return;
 
     const previous = readDashboardVisualCache(
       undefined,
@@ -196,7 +178,26 @@ export function HomeBusinessSummary({ data }: HomeBusinessSummaryProps) {
 
       {expanded && (
         <div id="business-summary-details" className="space-y-3">
-          <BusinessFlowChart summary={summary} />
+          {report === null ? (
+            <Card className="p-4" role="alert">
+              No se pudo calcular el resumen.{" "}
+              <button
+                type="button"
+                className="font-semibold text-blue-700 underline"
+                onClick={() => updatePeriod({})}
+              >
+                Reintentar
+              </button>
+            </Card>
+          ) : periodSummary ? (
+            <BusinessFlowChart summary={periodSummary.business} />
+          ) : (
+            <Card className="min-h-64 p-4" aria-busy="true">
+              <SectionTitle icon={BarChart3} title="Flujo del periodo" />
+              <span className="sr-only">Calculando el resumen del periodo.</span>
+              <div className="mt-4 h-40 rounded-xl bg-slate-100 motion-safe:animate-pulse" aria-hidden />
+            </Card>
+          )}
 
           <div className="grid min-w-0 gap-4 lg:grid-cols-3">
             {recentSummary ? (
@@ -205,9 +206,9 @@ export function HomeBusinessSummary({ data }: HomeBusinessSummaryProps) {
                 <RecentExpensesCard data={data} summary={recentSummary} />
                 <PendingInvoicesCard data={data} summary={recentSummary} />
               </>
-            ) : (
+            ) : report === undefined ? (
               <DeferredSummaryCardsPlaceholder />
-            )}
+            ) : null}
           </div>
         </div>
       )}
