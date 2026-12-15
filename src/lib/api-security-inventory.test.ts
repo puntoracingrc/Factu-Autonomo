@@ -89,6 +89,7 @@ const expectedMethods: Record<string, string[]> = {
     "PUT",
   ],
   "expense-deductibility/evaluate/route.ts": ["POST"],
+  "expense-inbox/[id]/document/route.ts": ["GET"],
   "expense-inbox/[id]/original/route.ts": ["GET"],
   "expense-inbox/[id]/photo/route.ts": ["GET"],
   "fiscal-calendar/events/route.ts": ["GET"],
@@ -203,6 +204,7 @@ const bearerRoutes = [
   "customers/parse/route.ts",
   "email/payment-reminder/route.ts",
   "email/welcome/route.ts",
+  "expense-inbox/[id]/document/route.ts",
   "expense-inbox/[id]/original/route.ts",
   "expense-inbox/[id]/photo/route.ts",
   "expense-inbox/route.ts",
@@ -260,6 +262,7 @@ const scheduledRoutes = [
 const quickPilotRoutes = ["factu-rapido/[action]/route.ts", "factu-rapido/autofill/route.ts", "factu-rapido/payment/route.ts", "factu-rapido/collection/route.ts", "factu-rapido/ticket/route.ts"] as const;
 
 const originalAuthRoutes: ReadonlySet<string> = new Set([
+  "expense-inbox/[id]/document/route.ts",
   "expenses/[id]/original/route.ts", "expenses/originals/status/route.ts", "expense-inbox/[id]/photo/route.ts",
 ]);
 

@@ -25,6 +25,8 @@ const bytes = Buffer.from(
   "%PDF-1.7\nSynthetic acceptance only, no real data\n%%EOF",
 );
 const digest = createHash("sha256").update(bytes).digest("hex");
+const documentBytes = Buffer.from('<fe:Facturae xmlns:fe="urn:synthetic"/>');
+const documentDigest = createHash("sha256").update(documentBytes).digest("hex");
 let admin: SupabaseClient;
 let dbUrl = "",
   appUrl = "",
@@ -135,7 +137,7 @@ acceptance(
       const ids = users.map((user) => `'${user.id}'::uuid`).join(",");
       await admin.storage
         .from("factu-expense-originals")
-        .remove([`${users[0].id}/${digest}`]);
+        .remove([`${users[0].id}/${digest}`, `${users[0].id}/${documentDigest}`]);
       execFileSync(
         "psql",
         [
@@ -298,6 +300,35 @@ acceptance(
         .eq("id", inboxId)
         .single();
       expect(unchanged.data?.attachment_hash).toBe(`sha256:${digest}`);
+    });
+    it("keeps a pending XML original private and downloadable without scanner data", async () => {
+      const id = randomUUID();
+      const owner = users[0].id;
+      const mime = "application/xml";
+      const file = "synthetic.xsig";
+      const upload = await admin.storage.from("factu-expense-originals")
+        .upload(`${owner}/${documentDigest}`, documentBytes, { contentType: mime, upsert: false });
+      expect(upload.error).toBeNull();
+      const archived = await admin.from("expense_original_files").insert({
+        user_id: owner, binding_kind: "inbox", binding_id: documentDigest,
+        sha256: documentDigest, mime_type: mime, file_name: file, byte_size: documentBytes.length,
+      });
+      expect(archived.error).toBeNull();
+      const inbox = await admin.from("expense_inbox_items").insert({
+        id, user_id: owner, alias_token: "synthetic-originals",
+        attachment_filename: file, attachment_content_type: mime, attachment_size: documentBytes.length,
+        attachment_hash: `sha256:${documentDigest}`, status: "pending", source: "email_forward",
+      });
+      expect(inbox.error).toBeNull();
+      const url = `${appUrl}/api/expense-inbox/${id}/document`;
+      const response = await fetch(url, { headers: requestHeaders(1) });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Content-Disposition")).toMatch(/^attachment;.*synthetic\.xsig/u);
+      expect(response.headers.get("Cache-Control")).toContain("no-store");
+      expect(response.headers.get("X-Factu-Source-Sha256")).toBe(documentDigest);
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(documentBytes);
+      expect((await fetch(url, { headers: requestHeaders(2, 2) })).status).toBe(404);
+      expect((await fetch(url, { headers: requestHeaders(2) })).status).toBe(401);
     });
     it("revocation removes file access immediately", async () => {
       const revoked = await admin

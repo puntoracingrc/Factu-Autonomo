@@ -15,7 +15,8 @@ import { extractExpenseFromImage } from "@/lib/expense-scan/openai";
 import { getEmailDeliveryStatus, sendEmail } from "@/lib/email/send";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { archiveInboxOriginalIfCloud } from "@/lib/expense-originals/server";
-import { originalSignatureMatches } from "@/lib/expense-originals/types";
+import { inboxOriginalName, isReviewDocument, originalSignatureMatches } from "@/lib/expense-originals/types";
+import { validInboxDocument } from "./expense-inbox-documents";
 import {
   buildExpenseInboxCopyEmail,
   ExpenseInboxCopyDeliveryError,
@@ -577,14 +578,15 @@ export async function getExpenseInboxOriginalAttachment(input: {
     .maybeSingle();
   if (error) throw error;
   const row = data as unknown as ExpenseInboxItemRow | null;
-  if (!row || row.source === "mobile_camera" || (row.status !== "pending" && row.status !== "processed")) {
+  if (!row || row.source === "mobile_camera" || isReviewDocument(row.attachment_content_type) ||
+    (row.status !== "pending" && row.status !== "processed")) {
     return null;
   }
 
   const recovered = await recoverRetryAttachment(row);
   const contentBase64 = recovered.contentBase64?.trim();
   const contentType = resolveExpenseInboxAttachmentMimeType(recovered);
-  if (!contentBase64 || !contentType) {
+  if (!contentBase64 || !contentType || isReviewDocument(contentType)) {
     throw new Error("El original del buzón no tiene un formato permitido.");
   }
   const buffer = Buffer.from(contentBase64, "base64");
@@ -840,6 +842,8 @@ async function processAttachment(input: {
   }
 
   if (buffer.byteLength === 0) return "ignored";
+  const manual = isReviewDocument(mimeType);
+  if (manual && !validInboxDocument(buffer, mimeType)) return "ignored";
   const sizeError = scanSizeError(mimeType, buffer.byteLength);
   const hash = attachmentHash(buffer);
   // Preserve the exact source independently of OCR/quota. A failed archive
@@ -897,6 +901,15 @@ async function processAttachment(input: {
       scanError: sizeError,
     });
     return "error";
+  }
+
+  if (manual) {
+    if (retryItemId) {
+      await finishInboxItemRetry({ userId: input.userId, itemId: retryItemId, status: "pending" });
+      return "pending";
+    }
+    const inserted = await insertInboxItem({ ...input, mimeType, buffer, status: "pending" });
+    return inserted === "duplicate" ? "duplicate" : "pending";
   }
 
   const gate = input.unlimitedAiAccess
@@ -1103,10 +1116,12 @@ export async function retryExpenseInboxItem(input: {
 
 async function ingestNormalizedExpenseInboxEmailResolved(
   email: ExpenseInboxInboundEmail,
-): Promise<{ result: ExpenseInboxIngestResult; userId: string | null }> {
+): Promise<{ result: ExpenseInboxIngestResult; userId: string | null; copy: ExpenseInboxAttachmentInput[] }> {
+  const copy: ExpenseInboxAttachmentInput[] = [];
   const alias = await resolveUserFromRecipients(email);
   if (!alias) {
     return {
+      copy,
       userId: null,
       result: {
         accepted: 0,
@@ -1146,6 +1161,8 @@ async function ingestNormalizedExpenseInboxEmailResolved(
       attachment,
     });
 
+    // Keep duplicates in a retried delivery, but never relay rejected files.
+    if (status !== "ignored") copy.push(attachment);
     if (status === "pending") {
       result.accepted += 1;
       result.pending += 1;
@@ -1160,7 +1177,7 @@ async function ingestNormalizedExpenseInboxEmailResolved(
 
   result.ignored += overflow.length;
 
-  return { result, userId: alias.user_id };
+  return { result, userId: alias.user_id, copy };
 }
 
 async function ingestNormalizedExpenseInboxEmail(
@@ -1243,8 +1260,8 @@ export async function ingestResendExpenseInboxEmail(
     };
     const mimeType = resolveExpenseInboxAttachmentMimeType(baseAttachment);
     const isInlineImage =
-      attachment.contentDisposition === "inline" &&
-      mimeType !== "application/pdf";
+      attachment.contentDisposition?.toLowerCase() === "inline" &&
+      mimeType?.startsWith("image/");
 
     if (!mimeType || isInlineImage) {
       attachments.push(baseAttachment);
@@ -1280,6 +1297,14 @@ export async function ingestResendExpenseInboxEmail(
         timeoutMs,
       });
       remainingBytes -= downloaded.size ?? 0;
+      if (resolveExpenseInboxAttachmentMimeType(downloaded) !== mimeType) {
+        attachments.push(baseAttachment);
+        continue;
+      }
+      if (isReviewDocument(mimeType)) {
+        downloaded.filename = inboxOriginalName(downloaded.filename || "", mimeType);
+        downloaded.contentType = mimeType;
+      }
       attachments.push(downloaded);
     } catch (error) {
       if (
@@ -1310,7 +1335,7 @@ export async function ingestResendExpenseInboxEmail(
     await sendExpenseInboxCompanyCopy({
       userId: ingested.userId,
       sourceEmailId: received.emailId,
-      email: normalizedEmail,
+      email: { ...normalizedEmail, attachments: ingested.copy },
     });
   }
   return ingested.result;

@@ -67,8 +67,8 @@ export function ExpenseOriginalField({
             }}
           />
           <span className="mt-1 block text-xs font-normal text-slate-500">
-            PDF, PNG, JPG, WebP, GIF, Word o Excel. Máximo 4 MB. Se conserva el
-            archivo exacto, no una factura regenerada.
+            PDF, PNG, JPG, WebP, GIF, Word, Excel, ODT, ODS o factura XML/XSIG.
+            Máximo 4 MB. Se conserva el archivo exacto.
           </span>
         </label>
       ) : null}

@@ -13,7 +13,7 @@ import {
   checkRateLimit,
   rateLimitExceededResponse,
 } from "@/lib/server/rate-limit";
-import { ExpenseOriginalError } from "./storage";
+import { ExpenseOriginalError, type OriginalRecord } from "./storage";
 
 export const ORIGINAL_PRIVATE_HEADERS = {
   "Cache-Control": "private, no-store, max-age=0",
@@ -28,6 +28,22 @@ export function privateOriginalResponse(response: Response): Response {
 }
 export function originalJson(body: unknown, status = 200) {
   return privateOriginalResponse(NextResponse.json(body, { status }));
+}
+export function originalDownload({ record, bytes }: { record: OriginalRecord; bytes: Uint8Array }) {
+  const name = encodeURIComponent(record.file_name).replace(
+    /['()*]/gu,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      ...ORIGINAL_PRIVATE_HEADERS,
+      "Content-Type": record.mime_type,
+      "Content-Length": String(bytes.length),
+      "Content-Disposition": `attachment; filename="original"; filename*=UTF-8''${name}`,
+      "X-Content-Type-Options": "nosniff",
+      "X-Factu-Source-Sha256": record.sha256,
+    },
+  });
 }
 export function originalErrorResponse(error: unknown) {
   if (error instanceof ExpenseOriginalError)

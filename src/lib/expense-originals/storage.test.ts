@@ -12,6 +12,7 @@ import {
   getExpenseOriginal,
   listExpenseOriginalStatuses,
   archiveInboxOriginalIfCloud,
+  readInboxDocument,
 } from "./server";
 import {
   EXPENSE_ORIGINAL_MAX_BYTES,
@@ -236,6 +237,31 @@ describe("private expense originals: exact immutable bytes", () => {
     expect(
       fixture.rows.get("central_business_entities")?.[0].current_payload,
     ).toEqual(savedExpense);
+  });
+  it("only lets the same company review the exact pending document, then binds it to the saved expense", async () => {
+    const document = new TextEncoder().encode("<Facturae/>");
+    const row = {
+      user_id: company, id: "inbox-document", status: "pending", source: "email_forward",
+      attachment_filename: "proveedor.xsig", attachment_content_type: "application/xml",
+      attachment_size: document.length, attachment_hash: "sha256:" + originalDigest(document),
+    };
+    fixture.rows.set("expense_inbox_items", [row]);
+    await archiveInboxOriginalIfCloud({
+      userId: company, billingUserId: company, bytes: document,
+      fileName: row.attachment_filename, mimeType: row.attachment_content_type,
+    });
+    expect((await readInboxDocument(company, row.id)).bytes).toEqual(document);
+    await expect(readInboxDocument(other, row.id)).rejects.toMatchObject({ status: 404 });
+    row.attachment_size++;
+    await expect(readInboxDocument(company, row.id)).rejects.toMatchObject({ status: 502 });
+    row.attachment_size--;
+    row.source = "mobile_camera";
+    await expect(readInboxDocument(company, row.id)).rejects.toMatchObject({ status: 404 });
+    row.source = "email_forward";
+    row.status = "processed";
+    await expect(readInboxDocument(company, row.id)).rejects.toMatchObject({ status: 404 });
+    centralExpense({ sourceInboxItemId: row.id });
+    expect((await getExpenseOriginal(company, savedExpense.id)).bytes).toEqual(document);
   });
   it.each(["sha256:", ""])(
     "links email originals using the actual inbox hash format (%s)",

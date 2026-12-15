@@ -28,7 +28,8 @@ import type {
   ExpenseInboxDeliveryStatus,
   ExpenseInboxItem,
 } from "@/lib/expense-inbox";
-import { isExpenseInboxQuotaError } from "@/lib/expense-inbox";
+import { isExpenseInboxQuotaError, isManualInboxDocument } from "@/lib/expense-inbox";
+import { InboxDocumentDownload } from "./InboxDocumentDownload";
 import { scanPackLabel } from "@/lib/billing/scan-packs";
 
 interface ExpenseInboxResponse {
@@ -410,9 +411,9 @@ export function ExpenseInboxCard({
           </div>
           <p className="mt-2 flex gap-2 rounded-xl border border-sky-100 bg-sky-50 px-3 py-2 text-sm text-sky-800">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
-            Usa este correo solo para facturas o tickets de proveedores. Si lo
-            publicas o empieza a entrar basura, genera uno nuevo. Se revisan los
-            10 primeros adjuntos de cada email.
+            La IA lee PDF e imágenes. Word, Excel, ODT, ODS y facturas XML/XSIG
+            quedan para revisión manual. Se revisan los 10 primeros adjuntos
+            de cada email, hasta 4 MB por archivo y 16 MB en total.
           </p>
           <p className="mt-2 text-xs text-slate-600">
             {copyRecipient ? (
@@ -477,6 +478,7 @@ export function ExpenseInboxCard({
                       {vatView.sourceLabel}
                     </span>
                   ) : null}
+                  {isManualInboxDocument(item) && <p className="text-sm font-semibold text-slate-700">Revisión manual</p>}
                   {item.source === "mobile_camera" && !item.scanPayload && !item.scanError && <p className="text-sm text-slate-600">Pendiente de lectura con IA</p>}
                   {(item.status === "error" || item.source === "mobile_camera") && item.scanError ? (
                     <p className="mt-1 text-sm font-semibold text-red-700">
@@ -485,6 +487,7 @@ export function ExpenseInboxCard({
                   ) : null}
                 </div>
                 <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0 sm:justify-end">
+                  {isManualInboxDocument(item) && <InboxDocumentDownload id={item.id} />}
                   {canBuyScanPack ? (
                     <Button
                       onClick={() => void buyScanPack()}

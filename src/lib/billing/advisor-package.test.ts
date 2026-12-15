@@ -85,6 +85,22 @@ const input = (): AdvisorPackageInput => ({
 });
 
 describe("advisor monthly package", () => {
+  it("preserves manual-review documents and their actual extensions in the monthly ZIP", async () => {
+    const data = input();
+    const extensions = [".doc", ".docx", ".xls", ".xlsx", ".odt", ".ods", ".xml", ".xsig"];
+    data.data.expenses = extensions.map((ext) => expense(ext.slice(1), "2026-04-15"));
+    const originals = new Map(extensions.map((extension) => [
+      extension.slice(1), { extension, source: "Factu" as const, bytes: new TextEncoder().encode(extension) },
+    ]));
+    const result = await buildAdvisorPackage(data, { readOriginals: async () => originals });
+    const files = unzipSync(new Uint8Array(await result.blob.arrayBuffer()));
+    for (const { extension, bytes } of originals.values()) {
+      const path = Object.keys(files).find(key => key.includes("2026-04/Gastos/") && key.endsWith(extension));
+      expect(path && files[path]).toEqual(bytes);
+    }
+    originals.get("doc")!.extension = "../wrong.doc";
+    await expect(buildAdvisorPackage(data, { readOriginals: async () => originals })).rejects.toThrow("formato válido");
+  });
   it("includes actual PDFs, byte-exact originals, PDF/CSV books and a truthful missing-file index by month", async () => {
     const data = input();
     const before = JSON.stringify(data);

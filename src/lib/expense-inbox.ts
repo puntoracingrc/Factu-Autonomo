@@ -1,4 +1,5 @@
 import { normalizeExpenseScanPayload, type ExpenseScanPayload } from "./expense-scan/schema";
+import { isReviewDocument, originalExtension, originalMimeType } from "./expense-originals/types";
 
 export const DEFAULT_EXPENSE_INBOX_DOMAIN = "mail.facturacion-autonomos.app";
 export const EXPENSE_INBOX_LOCAL_PART = "gastos";
@@ -167,23 +168,6 @@ export function classifyExpenseInboxDelivery(
     mxHosts: hosts,
   };
 }
-
-const SUPPORTED_ATTACHMENT_EXTENSIONS = new Map([
-  [".pdf", "application/pdf"],
-  [".jpg", "image/jpeg"],
-  [".jpeg", "image/jpeg"],
-  [".png", "image/png"],
-  [".webp", "image/webp"],
-  [".gif", "image/gif"],
-]);
-
-const SUPPORTED_ATTACHMENT_TYPES = new Set([
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -421,17 +405,26 @@ export function nextFriendlyExpenseInboxAliasCounter(
 export function resolveExpenseInboxAttachmentMimeType(
   attachment: Pick<ExpenseInboxAttachmentInput, "filename" | "contentType">,
 ): string | null {
-  const contentType = attachment.contentType?.split(";")[0]?.trim().toLowerCase();
-  if (contentType && SUPPORTED_ATTACHMENT_TYPES.has(contentType)) {
-    return contentType;
-  }
-
+  const declared = attachment.contentType?.split(";")[0]?.trim().toLowerCase() || "";
+  const contentType = declared === "text/xml" ? "application/xml" : declared;
   const filename = attachment.filename?.trim().toLowerCase() ?? "";
-  for (const [extension, mimeType] of SUPPORTED_ATTACHMENT_EXTENSIONS) {
-    if (filename.endsWith(extension)) return mimeType;
+  const named = filename.includes(".") ? originalMimeType(filename) : null;
+  if (named && isReviewDocument(named)) {
+    // Some email clients use a generic container type or the older Office
+    // MIME for both generations. The actual container is checked on receipt.
+    if (!contentType || contentType === named || contentType === "application/octet-stream") return named;
+    if (contentType === "application/zip" && /\.(?:docx|xlsx|odt|ods)$/u.test(filename)) return named;
+    if (contentType === "application/msword" && filename.endsWith(".docx")) return named;
+    if (contentType === "application/vnd.ms-excel" && filename.endsWith(".xlsx")) return named;
+    return null;
   }
+  if (isReviewDocument(contentType)) return filename.includes(".") ? null : contentType;
+  return originalExtension(contentType) ? contentType : named;
+}
 
-  return null;
+export function isManualInboxDocument(item: ExpenseInboxItem): boolean {
+  return item.source === "email_forward" && item.status === "pending" &&
+    !item.scanPayload && isReviewDocument(item.attachmentContentType);
 }
 
 export function isSupportedExpenseInboxAttachment(

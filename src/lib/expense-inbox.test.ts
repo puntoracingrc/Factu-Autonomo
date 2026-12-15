@@ -148,7 +148,7 @@ describe("expense inbox", () => {
     });
   });
 
-  it("solo acepta pdfs e imagenes", () => {
+  it("acepta PDF, imágenes y documentos de factura con metadatos compatibles", () => {
     expect(
       resolveExpenseInboxAttachmentMimeType({
         filename: "factura.pdf",
@@ -166,7 +166,15 @@ describe("expense inbox", () => {
         filename: "pedido.xlsx",
         contentType: "application/vnd.ms-excel",
       }),
-    ).toBe(false);
+    ).toBe(true);
+    for (const [filename, contentType] of [
+      ["factura.docx", "image/jpeg"], ["factura.pdf", "application/msword"],
+      ["factura.doc.exe", "application/msword"], ["datos.xlsm", "application/vnd.ms-excel"],
+      ["datos.html", "text/xml"], ["pago.doc", "application/vnd.ms-excel"],
+      ["adjuntos.zip", "application/zip"], ["datos.xml", "text/html"],
+    ]) expect(isSupportedExpenseInboxAttachment({ filename, contentType })).toBe(false);
+    expect(resolveExpenseInboxAttachmentMimeType({ filename: "Factura.XSIG", contentType: "text/xml; charset=UTF-8" })).toBe("application/xml");
+    expect(resolveExpenseInboxAttachmentMimeType({ contentType: "application/msword" })).toBe("application/msword");
   });
 
   it("normaliza payloads estilo webhook de email", () => {
