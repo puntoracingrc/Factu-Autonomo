@@ -1,6 +1,6 @@
 import { roundMoney } from "./calculations";
-import { buildProductBusinessSummary } from "./product-business-summary";
-import type { AppData, Document, Expense } from "./types";
+import { buildProductBusinessSummary, type BusinessSummaryInput } from "./product-business-summary";
+import type { Document, Expense } from "./types";
 
 export type ProductPeriodKind =
   | "all"
@@ -177,7 +177,7 @@ function money(value: number): number {
 }
 
 export function buildProductPeriodSummary(
-  data: AppData,
+  data: BusinessSummaryInput,
   selection: ProductPeriodSelection,
 ): ProductPeriodSummary {
   const documents = filterDocumentsByProductPeriod(data.documents, selection);

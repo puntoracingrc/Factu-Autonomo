@@ -215,7 +215,7 @@ function billingRecommendations(
   return items;
 }
 
-function invoicePaymentRecommendations(
+export function invoicePaymentRecommendations(
   documents: Document[],
   referenceDate: string,
 ): AppRecommendation[] {
@@ -493,6 +493,7 @@ function onboardingRecommendations(data: AppData): AppRecommendation[] {
 /** Recopila avisos y recomendaciones contextuales según el estado de la app. */
 export function collectAppRecommendations(
   context: RecommendationContext,
+  options: { includeInvoicePayments?: boolean } = {},
 ): AppRecommendation[] {
   const referenceDate = todayIso(context.referenceDate);
   const reference = new Date(`${referenceDate}T12:00:00`);
@@ -500,7 +501,9 @@ export function collectAppRecommendations(
   const items = [
     ...profileRecommendations(context.data),
     ...billingRecommendations(context.billing ?? defaultBilling(), context.scanQuota),
-    ...invoicePaymentRecommendations(context.data.documents, referenceDate),
+    ...(options.includeInvoicePayments === false
+      ? []
+      : invoicePaymentRecommendations(context.data.documents, referenceDate)),
     ...expenseRecommendations(context.data, referenceDate),
     ...taxRecommendations(context.billing, reference),
     ...syncRecommendations(context.cloud, context.data),

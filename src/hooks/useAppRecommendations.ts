@@ -14,7 +14,7 @@ import {
   type AppRecommendation,
 } from "@/lib/recommendations";
 
-export function useAppRecommendations(): {
+export function useAppRecommendations(home?: { invoiceCount?: number }): {
   recommendations: AppRecommendation[];
   factuTips: AppRecommendation[];
   count: number;
@@ -112,10 +112,11 @@ export function useAppRecommendations(): {
     ],
   );
 
+  const includeInvoicePayments = !home;
   const recommendations = useMemo(() => {
     if (!ready) return [];
-    return collectAppRecommendations(recommendationContext);
-  }, [ready, recommendationContext]);
+    return collectAppRecommendations(recommendationContext, { includeInvoicePayments });
+  }, [ready, recommendationContext, includeInvoicePayments]);
 
   const factuTips = useMemo(() => {
     if (!ready) return [];
@@ -149,7 +150,10 @@ export function useAppRecommendations(): {
     return pendingUserReminders(data.userReminders).length;
   }, [ready, data.userReminders]);
 
-  const badgeCount = recommendations.length + taskCount;
+  // The home badge needs a count only. Never display a partial count as final.
+  const badgeCount = home && home.invoiceCount === undefined
+    ? 0
+    : recommendations.length + taskCount + (home?.invoiceCount ?? 0);
 
   return {
     recommendations,

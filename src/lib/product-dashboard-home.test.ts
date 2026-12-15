@@ -36,8 +36,11 @@ describe("product dashboard home", () => {
     expect(component).toContain(
       "max-h-64 overflow-y-auto overscroll-contain pr-1",
     );
-    expect(component).toContain("recentBlocksReady");
-    expect(component).toContain("setRecentBlocksReady(false)");
+    expect(component).toContain("usePanelReport(data, expanded ? period : null)");
+    expect(component).toContain("report === undefined");
+    expect(component).toContain("report === null");
+    expect(component).not.toContain("buildProductBusinessSummary(");
+    expect(component).not.toContain("buildProductPeriodSummary(");
     expect(component).toContain("window.setTimeout");
     expect(component).toContain("DeferredSummaryCardsPlaceholder");
     expect(component).toContain('aria-busy="true"');
@@ -74,7 +77,7 @@ describe("product dashboard home", () => {
     const reminders = source("../components/reminders/HomeUserReminders.tsx");
     const remindersIndex = page.indexOf("<HomeUserReminders />");
     const actionsIndex = page.indexOf("quickActions.map");
-    const summaryIndex = page.indexOf("<HomeBusinessSummary data={data} />");
+    const summaryIndex = page.indexOf("<HomeBusinessSummary data={data} panel={panel} />");
 
     expect(remindersIndex).toBeGreaterThan(-1);
     expect(actionsIndex).toBeGreaterThan(remindersIndex);

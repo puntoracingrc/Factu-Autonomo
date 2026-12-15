@@ -1,12 +1,19 @@
 import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import { AppProviders } from "@/components/AppProviders";
+import { ManualTitlesProvider } from "@/components/manual/FactuHelpButton";
+import { manualSections } from "@/lib/manual/sections";
 import { APP_BRAND_NAME } from "@/lib/brand";
 import {
   APP_THEME_BOOTSTRAP_SCRIPT,
   APP_THEME_COLORS,
 } from "@/lib/app-theme-bootstrap";
 import "./globals.css";
+
+// The help button only needs titles. Keep the manual text out of the app shell.
+const manualTitles = Object.fromEntries(
+  manualSections.map(({ slug, title }) => [slug, { title }]),
+);
 
 const geist = Geist({
   variable: "--font-geist-sans",
@@ -95,7 +102,9 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-full bg-slate-100 font-sans text-slate-900 antialiased">
-        <AppProviders>{children}</AppProviders>
+        <ManualTitlesProvider titles={manualTitles}>
+          <AppProviders>{children}</AppProviders>
+        </ManualTitlesProvider>
       </body>
     </html>
   );

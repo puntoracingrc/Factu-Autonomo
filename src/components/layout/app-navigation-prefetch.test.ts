@@ -62,6 +62,13 @@ describe("prefetch prudente de navegación principal", () => {
     );
   });
 
+  it("en móvil no precarga siete secciones pero conserva la intención", () => {
+    const mobile = { effectiveType: "4g" };
+    expect(getAppNavigationWarmupHrefs("/", mobile, true)).toEqual([]);
+    expect(shouldPrefetchAppNavigationHref("/facturas", "/", mobile)).toBe(true);
+    expect(appShellSource).toContain('(pointer: coarse)');
+  });
+
   it("calienta las rutas operativas de una en una cuando el equipo queda libre", () => {
     expect(
       getAppNavigationWarmupHrefs("/facturas", { effectiveType: "4g" }),

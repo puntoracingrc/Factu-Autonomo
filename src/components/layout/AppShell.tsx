@@ -151,16 +151,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     Record<ListVisualCacheKind, ListVisualCacheSnapshot | null>
   >(() => emptyListVisualCacheSnapshots());
   const mobileNavRef = useRef<HTMLDivElement>(null);
-  const visualCacheDataRef = useRef(data);
   const writtenListVisualCacheDependenciesRef =
-    useRef<ListVisualCacheDependencies | null>(null);
+    useRef<{ kind: ListVisualCacheKind; dependencies: ListVisualCacheDependencies } | null>(null);
   const previousPathnameRef = useRef(pathname);
   const prefetchedNavigationHrefsRef = useRef(new Set<string>());
   const navigationPrefetchTimersRef = useRef(new Map<string, number>());
   const [systemTheme, setSystemTheme] = useState<"light" | "dark">("light");
   const previewAccess = previewAccessForAccount(user, activeCompany);
   const appNavItems = appNavItemsForAccess(previewAccess);
-  visualCacheDataRef.current = data;
   const selectedPathname = pendingNavigation?.href ?? pathname;
   const appPreferences = normalizeAppPreferences(data.profile.appPreferences);
   const visualCacheVatExempt = isVatExempt(data.profile);
@@ -265,6 +263,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    const kind = listVisualCacheKindForPath(pathname);
+    if (!kind || pendingNavigation) {
+      writtenListVisualCacheDependenciesRef.current = null;
+      return;
+    }
     const nextDependencies: ListVisualCacheDependencies = {
       scope: visualCacheScope,
       documents: data.documents,
@@ -274,34 +277,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       products: data.products,
       vatExempt: visualCacheVatExempt,
     };
-    const changedKinds = changedListVisualCacheKinds(
-      writtenListVisualCacheDependenciesRef.current,
-      nextDependencies,
-    );
-    if (changedKinds.length === 0) {
-      writtenListVisualCacheDependenciesRef.current = nextDependencies;
+    const last = writtenListVisualCacheDependenciesRef.current;
+    const previous = last?.kind === kind ? last.dependencies : null;
+    const changed = changedListVisualCacheKinds(previous, nextDependencies);
+    const written = { kind, dependencies: nextDependencies };
+    if (!changed.includes(kind)) {
+      writtenListVisualCacheDependenciesRef.current = written;
       return;
     }
-    const cacheData = visualCacheDataRef.current;
 
+    // Capture data and scope together, even if another company opens before idle.
+    const cacheData = data;
     return scheduleVisualCacheRefresh(() => {
-      const snapshots: Partial<
-        Record<ListVisualCacheKind, ListVisualCacheSnapshot>
-      > = {};
-      for (const kind of changedKinds) {
-        const snapshot = buildListVisualCacheSnapshot(cacheData, kind);
-        writeListVisualCacheSnapshot(snapshot, visualCacheScope);
-        snapshots[kind] = snapshot;
-      }
-      writtenListVisualCacheDependenciesRef.current = nextDependencies;
-      setListVisualCache((current) => ({ ...current, ...snapshots }));
+      const snapshot = buildListVisualCacheSnapshot(cacheData, kind);
+      writeListVisualCacheSnapshot(snapshot, visualCacheScope);
+      writtenListVisualCacheDependenciesRef.current = written;
+      setListVisualCache((current) => ({ ...current, [kind]: snapshot }));
     });
   }, [
-    data.customers,
-    data.documents,
-    data.expenses,
-    data.products,
-    data.suppliers,
+    pathname,
+    pendingNavigation,
+    data,
     ready,
     visualCacheVatExempt,
     visualCacheScope,
@@ -325,10 +321,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ]);
 
   useEffect(() => {
-    if (!ready || !authReady || writeBlock) return;
+    if (!ready || !authReady || writeBlock || pendingNavigation) return;
 
     const connection = getNavigationConnectionInfo(navigator);
-    const hrefs = getAppNavigationWarmupHrefs(pathname, connection).filter(
+    const hrefs = getAppNavigationWarmupHrefs(
+      pathname,
+      connection,
+      window.matchMedia("(pointer: coarse)").matches,
+    ).filter(
       (href) => !prefetchedNavigationHrefsRef.current.has(href),
     );
     if (hrefs.length === 0) return;
@@ -338,7 +338,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     let cancelIdle: (() => void) | null = null;
 
     function warmNextRoute() {
-      if (cancelled) return;
+      if (cancelled || document.hidden) return;
       const href = hrefs.shift();
       if (!href) return;
 
@@ -367,7 +367,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (timer !== null) window.clearTimeout(timer);
       cancelIdle?.();
     };
-  }, [authReady, pathname, ready, router, writeBlock]);
+  }, [authReady, pathname, pendingNavigation, ready, router, writeBlock]);
 
   useEffect(
     () => () => {
@@ -888,10 +888,8 @@ function AppStartupMainContent({
       ? { label: "Panel principal" }
       : { label: "Esta sección" });
   const isHome = pathname === "/";
-  const listSnapshot = listVisualCacheSnapshotForPath(
-    pathname,
-    listVisualCache,
-  );
+  const kind = listVisualCacheKindForPath(pathname);
+  const listSnapshot = kind ? listVisualCache[kind] : null;
 
   return (
     <div aria-busy="true" className="space-y-4">
@@ -933,17 +931,14 @@ function AppStartupMainContent({
   );
 }
 
-function listVisualCacheSnapshotForPath(
-  pathname: string,
-  snapshots: Record<ListVisualCacheKind, ListVisualCacheSnapshot | null>,
-): ListVisualCacheSnapshot | null {
-  if (pathname === "/clientes") return snapshots.clientes;
-  if (pathname === "/presupuestos") return snapshots.presupuestos;
-  if (pathname === "/facturas") return snapshots.facturas;
-  if (pathname === "/recibos") return snapshots.recibos;
-  if (pathname === "/gastos") return snapshots.gastos;
-  if (pathname === "/proveedores") return snapshots.proveedores;
-  if (pathname === "/productos") return snapshots.productos;
+function listVisualCacheKindForPath(pathname: string): ListVisualCacheKind | null {
+  if (pathname === "/clientes") return "clientes";
+  if (pathname === "/presupuestos") return "presupuestos";
+  if (pathname === "/facturas") return "facturas";
+  if (pathname === "/recibos") return "recibos";
+  if (pathname === "/gastos") return "gastos";
+  if (pathname === "/proveedores") return "proveedores";
+  if (pathname === "/productos") return "productos";
   return null;
 }
 

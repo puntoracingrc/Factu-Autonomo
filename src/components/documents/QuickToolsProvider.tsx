@@ -8,8 +8,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { QuickCalculator } from "./QuickCalculator";
-import { QuickPostIt } from "./QuickPostIt";
+import dynamic from "next/dynamic";
 import {
   parseQuickPostItSession,
   QUICK_POST_IT_SESSION_KEY,
@@ -17,6 +16,9 @@ import {
 } from "./quick-post-it-session";
 import { useWorkspaceStorage } from "@/context/WorkspaceStorageContext";
 import { workspaceScopedBrowserStorageKey } from "@/lib/workspace-owner-runtime";
+
+const QuickCalculator = dynamic(() => import("./QuickCalculator").then((m) => m.QuickCalculator));
+const QuickPostIt = dynamic(() => import("./QuickPostIt").then((m) => m.QuickPostIt));
 
 interface QuickToolsContextValue {
   calculatorOpen: boolean;

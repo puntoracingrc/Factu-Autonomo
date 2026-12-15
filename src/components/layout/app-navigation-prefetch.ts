@@ -74,8 +74,10 @@ export function shouldPrefetchAppNavigationHref(
 export function getAppNavigationWarmupHrefs(
   currentPathname: string,
   connection?: NavigationConnectionInfo,
+  coarsePointer = false,
 ): string[] {
-  if (!canPrefetchForNavigationConnection(connection)) return [];
+  // Mobile keeps intent-based prefetch without competing with the first tap.
+  if (coarsePointer || !canPrefetchForNavigationConnection(connection)) return [];
   return APP_NAVIGATION_WARMUP_HREFS.filter(
     (href) => href !== currentPathname,
   );

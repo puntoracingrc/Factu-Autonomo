@@ -16,6 +16,11 @@ import {
 import { expenseFiscalAmounts, expenseTotals } from "./expenses";
 import type { AppData, Document, Expense } from "./types";
 
+export type BusinessSummaryInput = Pick<AppData, "documents" | "expenses"> & {
+  profile: Pick<AppData["profile"], "vatExempt">;
+  customers: Pick<AppData["customers"], "length">;
+};
+
 export interface ProductBusinessSummary {
   customersCount: number;
   quotesCount: number;
@@ -158,7 +163,7 @@ function compareExpensesByNewest(left: Expense, right: Expense): number {
 }
 
 export function buildProductBusinessSummary(
-  data: AppData,
+  data: BusinessSummaryInput,
   options: BusinessSummaryOptions = {},
 ): ProductBusinessSummary {
   const recentLimit = options.recentLimit ?? 4;
