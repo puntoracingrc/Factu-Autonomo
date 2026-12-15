@@ -1,8 +1,14 @@
 # ADR-0005: Fiabilidad de la nube y Google Drive
 
 - Estado: aceptado
-- Versión: 26
-- Fecha: 2026-12-04
+- Versión: 27
+- Fecha: 2026-12-15
+
+En V27, ADR-0004 V10 incorpora Word y Excel al buzón. Los originales privados
+de V22 también admiten ODT, ODS y facturas XML/XSIG. Todos estos documentos
+se ofrecen para descarga y revisión manual, sin ejecutar ni mostrar su
+contenido en la web. El archivo conserva el límite de tamaño, el aislamiento
+por empresa y la verificación de bytes y SHA-256. No cambia la custodia en Drive.
 
 En V26, la captura móvil solicitada por el propietario usa el archivo privado de V22. El servidor verifica los bytes, su tamaño y su huella antes de confirmar la recepción. El buzón y la lectura posterior se rigen por ADR-0004 V9. Los importes se incorporan al gasto al guardar la revisión.
 

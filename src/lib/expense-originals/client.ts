@@ -31,6 +31,21 @@ export async function downloadTicketPhoto(id: string, scope: string, signal: Abo
   return downloadVerifiedOriginal(`/api/expense-inbox/${encodeURIComponent(id)}/photo`, scope, signal);
 }
 
+export async function downloadInboxDocument(id: string, scope: string) {
+  const { bytes, fileName } = await downloadVerifiedOriginal(
+    `/api/expense-inbox/${encodeURIComponent(id)}/document`, scope,
+  );
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+}
+
 async function downloadVerifiedOriginal(path: string, scope: string, signal?: AbortSignal) {
   const response = await requestOriginal(path, { signal }, scope);
   const rawName = response.headers

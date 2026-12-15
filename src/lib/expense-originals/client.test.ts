@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   expenseOriginalStatuses,
   downloadExpenseOriginal,
+  downloadInboxDocument,
   openExpenseOriginal,
   uploadExpenseOriginal,
 } from "./client";
@@ -159,6 +160,27 @@ describe("expense original client: no persistent bytes and no cross-company resu
     await expect(openExpenseOriginal("e1")).rejects.toThrow(/verificar/);
     expect(close).toHaveBeenCalledTimes(1);
     expect(create).not.toHaveBeenCalled();
+  });
+  it("downloads a pending document by name with no preview and rejects a broken hash", async () => {
+    const xml = new TextEncoder().encode("<Invoice/>");
+    const link = { href: "", download: "", click: vi.fn() };
+    vi.stubGlobal("document", { createElement: () => link });
+    let digest = createHash("sha256").update(xml).digest("hex");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(xml, { headers: {
+      "Content-Type": "application/xml",
+      "Content-Disposition": "attachment; filename*=UTF-8''Factura%201.xml",
+      "X-Factu-Source-Sha256": digest,
+    } })));
+    const release = vi.spyOn(URL, "revokeObjectURL");
+    await downloadInboxDocument("item", state.scope);
+    expect(fetch).toHaveBeenCalledWith("/api/expense-inbox/item/document", expect.objectContaining({ cache: "no-store" }));
+    expect(link.download).toBe("Factura 1.xml");
+    expect(window.open).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(release).toHaveBeenCalledWith(link.href);
+    digest = "0".repeat(64);
+    await expect(downloadInboxDocument("item", state.scope)).rejects.toThrow("verificar");
+    expect(link.click).toHaveBeenCalledTimes(1);
   });
   it("exports verified bytes without opening a tab and rejects a mismatched hash", async () => {
     vi.stubGlobal(

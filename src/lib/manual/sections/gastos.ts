@@ -10,6 +10,7 @@ export const gastosSection: ManualSection = {
     {
       title: "1. Registrar un gasto",
       paragraphs: [
+        "El **Buzón inteligente** lee PDF e imágenes con IA. Para documentos de Word (DOC/DOCX), Excel (XLS/XLSX), LibreOffice (ODT/ODS) y facturas electrónicas (XML/XSIG), pulsa **Descargar original** y **Revisar**. Rellena los datos y guarda el gasto para conservar el original asociado. Se revisan los 10 primeros adjuntos, hasta 4 MB cada uno y 16 MB por correo.",
         "Ve a **Gastos** → **+ Añadir gasto**. Indica proveedor, importe base, IVA, categoría y forma de pago.",
         "Marca el **tipo de gasto**: factura de compra, compra a proveedor, ticket/gasto rápido o gasto fijo. Si escaneas un documento, la app propondrá una opción y puedes corregirla antes de guardar.",
         "Puedes escanear una factura de compra con la cámara si tienes escaneos disponibles. Pro y Pro+ IA amplían los límites mensuales.",

@@ -103,7 +103,8 @@ import type {
   RecurringDuration,
   RecurringExpenseFrequency,
 } from "@/lib/types";
-import type { ExpenseInboxItem } from "@/lib/expense-inbox";
+import { isManualInboxDocument, type ExpenseInboxItem } from "@/lib/expense-inbox";
+import { InboxDocumentDownload } from "@/components/expenses/InboxDocumentDownload";
 import { InboxTicketPhoto } from "@/components/expenses/InboxTicketPhoto";
 import { expenseAlreadySavedFromInbox } from "@/lib/expense-inbox-lifecycle";
 
@@ -263,6 +264,7 @@ export default function NuevoGastoPage() {
     null,
   );
   const [ticketPhotoId, setTicketPhotoId] = useState<string | null>(null);
+  const [inboxDocument, setInboxDocument] = useState<{ id: string; name: string } | null>(null);
   const [inboxLoadError, setInboxLoadError] = useState<string | null>(null);
   const [vatSubmitError, setVatSubmitError] = useState<string | null>(null);
   const [saveSubmitError, setSaveSubmitError] = useState<string | null>(null);
@@ -498,6 +500,17 @@ export default function NuevoGastoPage() {
           setScanHint(body.item.scanError
             ? "Introduce el importe y los datos que veas en la foto."
             : "La IA está leyendo el ticket. Puedes volver al buzón para ver el resultado o rellenar los datos ahora.");
+          return;
+        }
+        if (isManualInboxDocument(body.item)) {
+          setInboxDocument({ id: body.item.id, name: body.item.attachmentFilename });
+          setActiveInboxItemId(body.item.id);
+          setLoadedInboxItemId(inboxItemId);
+          setBusinessKind("purchase_invoice");
+          setExpenseOrigin("manual");
+          setScanFormCollapsed(false);
+          setSaveSupplier(false);
+          setCategory("Otros");
           return;
         }
         if (!body.item.scanPayload) {
@@ -2218,6 +2231,17 @@ export default function NuevoGastoPage() {
       />
       <div className="space-y-5">
         {ticketPhotoId && ticketPhotoId === activeInboxItemId && <InboxTicketPhoto id={ticketPhotoId} />}
+        {inboxDocument && inboxDocument.id === activeInboxItemId && (
+          <Card className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="break-all font-bold text-slate-900">{inboxDocument.name}</p>
+              <p className="text-sm text-slate-700">
+                Rellena los datos de la factura. Al guardar, el original quedará adjunto al gasto.
+              </p>
+            </div>
+            <InboxDocumentDownload id={inboxDocument.id} />
+          </Card>
+        )}
         {!editingRequested && !inboxItemId && (
           <ExpenseScanCard
             onScanned={applyScanResult}

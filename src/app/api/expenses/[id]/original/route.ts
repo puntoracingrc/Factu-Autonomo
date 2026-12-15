@@ -6,7 +6,7 @@ import {
   originalErrorResponse,
   originalJson,
   originalRouteAuth,
-  ORIGINAL_PRIVATE_HEADERS,
+  originalDownload,
   privateOriginalResponse,
 } from "@/lib/expense-originals/route-auth";
 import { EXPENSE_ORIGINAL_MAX_BYTES } from "@/lib/expense-originals/types";
@@ -23,21 +23,7 @@ export async function GET(request: Request, context: Context) {
     const { id } = await context.params;
     if (!validId(id))
       return originalJson({ error: "El gasto solicitado no es válido." }, 400);
-    const { record, bytes } = await getExpenseOriginal(result.auth.userId, id);
-    const name = encodeURIComponent(record.file_name).replace(
-      /['()*]/gu,
-      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-    );
-    return new Response(new Uint8Array(bytes), {
-      headers: {
-        ...ORIGINAL_PRIVATE_HEADERS,
-        "Content-Type": record.mime_type,
-        "Content-Length": String(bytes.length),
-        "Content-Disposition": `attachment; filename="original"; filename*=UTF-8''${name}`,
-        "X-Content-Type-Options": "nosniff",
-        "X-Factu-Source-Sha256": record.sha256,
-      },
-    });
+    return originalDownload(await getExpenseOriginal(result.auth.userId, id));
   } catch (error) {
     return originalErrorResponse(error);
   }

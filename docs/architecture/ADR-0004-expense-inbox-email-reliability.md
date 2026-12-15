@@ -1,8 +1,8 @@
 # ADR-0004 - Fiabilidad del buzón de gastos por email
 
 - Estado: aceptada
-- Versión: 9
-- Fecha: 2026-12-04
+- Versión: 10
+- Fecha: 2026-12-15
 - Ámbito: recepción de facturas de proveedores por email mediante Resend
 
 ## Contexto
@@ -27,6 +27,23 @@ entregado, y la configuración general podía escoger un remitente distinto del
 subdominio autenticado para Resend.
 
 ## Decisión
+
+### V10. Facturas adjuntas para revisión manual
+
+El buzón recibe también DOC, DOCX, XLS, XLSX, ODT, ODS y facturas XML o XSIG
+(Facturae, UBL Invoice/CreditNote y CrossIndustryInvoice). Comprueba formato,
+extensión y firma de archivo antes de archivar o copiar. La comprobación de
+XML identifica el tipo de factura y no acredita una firma electrónica.
+Se admiten documentos marcados como inline y se siguen omitiendo los logotipos
+incrustados. Se conservan los límites de 10 adjuntos, 4 MiB por archivo y
+16 MiB por mensaje.
+
+La revisión manual usa una única entrada pendiente sin datos de escáner.
+No consume IA ni registra automáticamente un gasto. Conserva el original en
+el archivo privado de V22, la copia a la empresa y las garantías de reintento,
+deduplicación y cierre por sourceInboxItemId. El botón de descarga exige los
+mismos permisos y verificaciones que el original del gasto guardado. La ruta
+histórica para Drive sigue limitada a PDF e imágenes.
 
 ### V9. Tickets fotografiados desde Factu Gastos
 

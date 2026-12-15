@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import { zipSync } from "fflate";
+import { getEmailDeliveryStatus, sendEmail } from "@/lib/email/send";
+import { isManualInboxDocument } from "./expense-inbox";
+import { originalMimeType } from "./expense-originals/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExpenseScanPayload } from "./expense-scan/schema";
 import { consumeExpenseScan } from "@/lib/billing/scan-usage-server";
@@ -23,6 +27,10 @@ const aliasRows: Array<Record<string, unknown>> = [
   },
 ];
 const inboxRows: Array<Record<string, unknown>> = [];
+const companyProfile: Record<string, unknown> = {
+  user_id: DATA_OWNER_ID, entity_type: "profile", entity_id: "profile",
+  deleted: false, current_payload: { email: "empresa@example.test" },
+};
 
 vi.mock("@/lib/expense-originals/server", () => ({
   archiveInboxOriginalIfCloud: vi.fn(async () => undefined),
@@ -175,7 +183,7 @@ class FakeQuery {
         ? aliasRows
         : this.table === "expense_inbox_items"
           ? inboxRows
-          : [];
+          : this.table === "central_business_entities" ? [companyProfile] : [];
     for (const filter of this.filters) rows = rows.filter(filter);
     if (this.statuses) {
       rows = rows.filter((row) => this.statuses!.includes(String(row.status)));
@@ -240,11 +248,106 @@ describe("expense inbox server", () => {
     inboxRows.splice(0, inboxRows.length);
     vi.clearAllMocks();
     vi.stubEnv("EXPENSE_INBOX_DOMAIN", "mail.facturacion-autonomos.app");
+    vi.stubEnv("RESEND_API_KEY", "synthetic-only");
     vi.mocked(hasUnlimitedAiAccessForCompany).mockResolvedValue(false);
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  function resendEmail(attachments: { filename: string; content_type: string; content_disposition?: string }[]) {
+    return { type: "email.received", data: {
+      email_id: "synthetic-mail", from: "proveedor@example.test",
+      to: ["pa-inbox01@mail.facturacion-autonomos.app"],
+      attachments: attachments.map((a, i) => ({ id: `file-${i}`, ...a })),
+    } };
+  }
+
+  const ole = (name: string) => Buffer.concat([
+    Buffer.from("d0cf11e0a1b11ae1", "hex"), Buffer.from(name + "\0", "utf16le"),
+  ]);
+  const office = (path: string) => Buffer.from(zipSync({
+    "[Content_Types].xml": Buffer.from("<Types/>"), [path]: Buffer.from("<data/>"),
+  }));
+  const odf = (kind: string) => Buffer.from(zipSync({
+    mimetype: Buffer.from("application/vnd.oasis.opendocument." + kind),
+    "content.xml": Buffer.from("<doc/>"),
+  }, { level: 0 }));
+
+  it.each([
+    ["factura.DOC", "application/octet-stream", ole("WordDocument")],
+    ["factura.docx", "application/zip", office("word/document.xml")],
+    ["factura.xls", "application/vnd.ms-excel", ole("Workbook")],
+    ["factura.xlsx", "application/vnd.ms-excel", office("xl/workbook.xml")],
+    ["factura.odt", "application/octet-stream", odf("text")],
+    ["factura.ods", "application/zip", odf("spreadsheet")],
+    ["factura.xml", "text/xml", Buffer.from('<?xml version="1.0"?><!--factura--><Invoice/>')],
+    ["factura.xsig", "application/xml", Buffer.from('<fe:Facturae xmlns:fe="urn:test"/>')],
+  ] as const)("archiva y copia %s una vez por entrega con revisión manual y sin consumir IA", async (filename, contentType, bytes) => {
+    const { ingestResendExpenseInboxEmail, listExpenseInboxItems, getExpenseInboxOriginalAttachment } =
+      await import("./expense-inbox-server");
+    vi.mocked(downloadResendAttachment).mockResolvedValue({ filename, contentType, buffer: bytes });
+    const email = resendEmail([{ filename, content_type: contentType, content_disposition: "inline" }]);
+    expect(await ingestResendExpenseInboxEmail(email)).toMatchObject({ pending: 1, ignored: 0, errors: 0 });
+    const mimeType = originalMimeType(filename);
+    expect(archiveInboxOriginalIfCloud).toHaveBeenCalledWith(expect.objectContaining({
+      fileName: filename, bytes, mimeType, userId: DATA_OWNER_ID, billingUserId: BILLING_OWNER_ID,
+    }));
+    expect(inboxRows[0]).toMatchObject({
+      attachment_hash: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
+      attachment_content_type: mimeType, scan_payload: null, scan_error: null,
+    });
+    const items = await listExpenseInboxItems(DATA_OWNER_ID);
+    expect(isManualInboxDocument(items[0])).toBe(true);
+    expect(await getExpenseInboxOriginalAttachment({ userId: DATA_OWNER_ID, itemId: items[0].id })).toBeNull();
+    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+      to: "empresa@example.test", attachments: [{ filename, content: bytes.toString("base64") }],
+    }));
+    expect(getEmailDeliveryStatus).toHaveBeenCalledTimes(1);
+    expect(await ingestResendExpenseInboxEmail(email)).toMatchObject({ duplicates: 1, pending: 0 });
+    expect(vi.mocked(sendEmail).mock.calls[1][0].idempotencyKey).toBe(vi.mocked(sendEmail).mock.calls[0][0].idempotencyKey);
+    expect(inboxRows).toHaveLength(1);
+    expect(consumeExpenseScan).not.toHaveBeenCalled();
+    expect(extractExpenseFromImage).not.toHaveBeenCalled();
+  });
+
+  it("no archiva ni reenvía documentos falsos, macros ni XML ajeno a facturas", async () => {
+    const { ingestResendExpenseInboxEmail } = await import("./expense-inbox-server");
+    const invalid = [
+      ["f.doc", Buffer.from("not OLE")], ["f.xls", ole("WordDocument")],
+      ["f.docx", office("xl/workbook.xml")], ["f.xlsx", office("not-a-workbook")],
+      ["f.odt", odf("spreadsheet")], ["f.docx", Buffer.from("PK\x03\x04")],
+      ["f.xml", Buffer.from("<svg/>")], ["f.xml", Buffer.from("<!DOCTYPE Invoice><Invoice/>")],
+      ["f.xml", Buffer.from("<InvoiceSomethingElse/>")], ["f.xls", Buffer.concat([ole("Workbook"), ole("VBA")])],
+    ] as const;
+    for (const [, buffer] of invalid) vi.mocked(downloadResendAttachment).mockResolvedValueOnce({ buffer });
+    const email = resendEmail(invalid.map(([filename]) => ({ filename, content_type: "application/octet-stream" })));
+    expect(await ingestResendExpenseInboxEmail(email)).toMatchObject({ ignored: invalid.length, pending: 0 });
+    expect(inboxRows).toHaveLength(0);
+    expect(archiveInboxOriginalIfCloud).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("mantiene el análisis de PDF al recibir documentos juntos y reintenta una copia sin duplicarlos", async () => {
+    const { ingestResendExpenseInboxEmail } = await import("./expense-inbox-server");
+    const docs = [ole("WordDocument"), Buffer.from("%PDF-1.7\nSynthetic"), Buffer.from("<html/>")];
+    vi.mocked(downloadResendAttachment).mockImplementation(async ({ attachmentId }) => ({
+      buffer: docs[Number(attachmentId.slice(-1))],
+    }));
+    vi.mocked(getEmailDeliveryStatus).mockResolvedValueOnce({ state: "pending", retryable: true, event: "sent" });
+    const email = resendEmail([
+      { filename: "a.doc", content_type: "application/msword" },
+      { filename: "b.pdf", content_type: "application/pdf" },
+      { filename: "c.xml", content_type: "application/xml" },
+      { filename: "logo.png", content_type: "image/png", content_disposition: "inline" },
+    ]);
+    await expect(ingestResendExpenseInboxEmail(email)).rejects.toThrow("confirmar la copia");
+    expect(await ingestResendExpenseInboxEmail(email)).toMatchObject({ duplicates: 2, ignored: 2 });
+    expect(vi.mocked(sendEmail).mock.calls[0][0].attachments?.map(a => a.filename)).toEqual(["a.doc", "b.pdf"]);
+    expect(inboxRows).toHaveLength(2);
+    expect(consumeExpenseScan).toHaveBeenCalledTimes(1);
+    expect(extractExpenseFromImage).toHaveBeenCalledTimes(1);
   });
 
   function syntheticEmail(to: string | string[]) {

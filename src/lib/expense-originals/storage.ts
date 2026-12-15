@@ -121,7 +121,7 @@ export async function archiveOriginal(input: {
     throw new ExpenseOriginalError(
       "INVALID_FILE",
       400,
-      "El archivo no tiene un formato válido o supera 4 MB. Usa PDF, imagen o Word/Excel.",
+      "Comprueba el formato y el límite de 4 MB. Usa PDF, imagen, Word, Excel, ODT, ODS o factura XML/XSIG.",
     );
   if (input.mimeType && mime !== input.mimeType)
     throw new ExpenseOriginalError(

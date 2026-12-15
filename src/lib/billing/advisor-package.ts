@@ -1,4 +1,5 @@
 import { zipSync } from "fflate";
+import { originalMimeType } from "@/lib/expense-originals/types";
 import type { AppData, Expense } from "@/lib/types";
 import { documentAmounts, isVatExempt } from "@/lib/vat-regime";
 import { assertTaxSummaryExportable, calculateTaxSummary } from "@/lib/taxes";
@@ -183,9 +184,8 @@ export async function buildAdvisorPackage(
     let path = "SIN ORIGINAL ADJUNTO";
     if (original) {
       if (
-        !/^\.(pdf|png|jpe?g|webp|gif|docx?|xlsx?)$/iu.test(
-          original.extension,
-        ) ||
+        !/^\.[a-z]+$/iu.test(original.extension) ||
+        !originalMimeType(original.extension) ||
         !original.bytes.length
       )
         throw new Error(

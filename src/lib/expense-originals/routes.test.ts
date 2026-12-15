@@ -7,10 +7,12 @@ import { checkRateLimit } from "@/lib/server/rate-limit";
 import {
   attachExpenseOriginal,
   getExpenseOriginal,
+  readInboxDocument,
   listExpenseOriginalStatuses,
 } from "./server";
 import { ExpenseOriginalError } from "./storage";
 import { GET, POST } from "@/app/api/expenses/[id]/original/route";
+import { GET as inboxDocument } from "@/app/api/expense-inbox/[id]/document/route";
 import { POST as statusPOST } from "@/app/api/expenses/originals/status/route";
 import { EXPENSE_ORIGINAL_MAX_BYTES } from "./types";
 
@@ -29,6 +31,7 @@ vi.mock("@/lib/server/rate-limit", async (importOriginal) => ({
 vi.mock("./server", () => ({
   attachExpenseOriginal: vi.fn(),
   getExpenseOriginal: vi.fn(),
+  readInboxDocument: vi.fn(),
   listExpenseOriginalStatuses: vi.fn(),
 }));
 const auth = {
@@ -152,6 +155,29 @@ describe("original file API: company, session, plan and file guards", () => {
     expectPrivate(response);
     expect(attachExpenseOriginal).not.toHaveBeenCalled();
   });
+  it("requires the authorized device to download inbox documents as private attachments", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const params = Promise.resolve({ id });
+    const doc = new TextEncoder().encode("<Invoice/>");
+    vi.mocked(readInboxDocument).mockResolvedValue({
+      record: {
+        user_id: auth.userId, binding_kind: "inbox", binding_id: "a".repeat(64),
+        sha256: "a".repeat(64), mime_type: "application/xml", file_name: "prueba.xml", byte_size: doc.length,
+      },
+      bytes: doc,
+    });
+    expect((await inboxDocument(new Request("http://localhost"), { params })).status).toBe(401);
+    expect((await inboxDocument(request(), { params })).status).toBe(403);
+    expect(readInboxDocument).not.toHaveBeenCalled();
+    allowCloud();
+    const response = await inboxDocument(request(), { params });
+    expect(readInboxDocument).toHaveBeenCalledWith(auth.userId, id);
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+    expect(response.headers.get("Content-Disposition")).toMatch(/^attachment;.*prueba\.xml/u);
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(doc);
+  });
+
   it("downloads only exact bytes through the authenticated API without exposing Storage paths", async () => {
     allowCloud();
     vi.mocked(getExpenseOriginal).mockResolvedValue({

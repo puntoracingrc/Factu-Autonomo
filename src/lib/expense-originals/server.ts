@@ -12,7 +12,7 @@ import {
   readOriginal,
   type OriginalRecord,
 } from "./storage";
-import { originalMimeType, type ExpenseOriginalStatuses } from "./types";
+import { inboxOriginalName, isReviewDocument, originalMimeType, type ExpenseOriginalStatuses } from "./types";
 
 async function expense(userId: string, id: string) {
   const { data, error } = await originalsAdmin()
@@ -49,7 +49,7 @@ function inboxArchiveHash(value: unknown): string | null {
 async function inboxRecord(userId: string, id: string) {
   const { data, error } = await originalsAdmin()
     .from("expense_inbox_items")
-    .select("attachment_hash,attachment_filename,status,source")
+    .select("attachment_hash,attachment_filename,attachment_content_type,attachment_size,status,source")
     .eq("user_id", userId)
     .eq("id", id)
     .maybeSingle();
@@ -66,6 +66,9 @@ async function inboxRecord(userId: string, id: string) {
     ? ({ ...data, attachment_hash: hash } as {
         attachment_hash: string;
         attachment_filename: string;
+        attachment_content_type: string;
+        attachment_size: number;
+        source: string;
         status: string;
       })
     : null;
@@ -101,16 +104,19 @@ export async function archiveInboxOriginalIfCloud(input: {
     bindingId: originalDigest(input.bytes),
   });
 }
-function inboxOriginalName(name: string, mime: string) {
-  if (originalMimeType(name) === mime) return name;
-  const suffix: Record<string, string> = {
-    "application/pdf": "pdf",
-    "image/png": "png",
-    "image/jpeg": "jpg",
-    "image/webp": "webp",
-    "image/gif": "gif",
-  };
-  return `${name.slice(0, 170)}.${suffix[mime] ?? "bin"}`;
+
+export async function readInboxDocument(userId: string, id: string) {
+  const inbox = await inboxRecord(userId, id);
+  if (!inbox || inbox.source !== "email_forward" || inbox.status !== "pending" ||
+    !isReviewDocument(inbox.attachment_content_type)) {
+    throw new ExpenseOriginalError("NOT_FOUND", 404, "El documento ya no está pendiente en esta empresa.");
+  }
+  const record = await findOriginal(userId, "inbox", inbox.attachment_hash);
+  if (!record || record.sha256 !== inbox.attachment_hash || record.byte_size !== inbox.attachment_size ||
+    record.mime_type !== inbox.attachment_content_type || originalMimeType(record.file_name) !== record.mime_type) {
+    throw new ExpenseOriginalError("UNAVAILABLE", 502, "No se pudo verificar el documento del buzón.");
+  }
+  return { record, bytes: await readOriginal(record) };
 }
 async function effectiveRecord(userId: string, expenseId: string) {
   const saved = await expense(userId, expenseId);
